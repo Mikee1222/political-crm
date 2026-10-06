@@ -9,6 +9,8 @@ export type ContactForDedup = {
   first_name: string;
   last_name: string;
   phone: string | null;
+  phone2?: string | null;
+  landline?: string | null;
   area: string | null;
   municipality: string | null;
 };
@@ -32,6 +34,16 @@ export function normalizePhoneForMatch(phone: string | null | undefined): string
   return d;
 }
 
+/** All non-empty normalized phones for a contact (phone / phone2 / landline). */
+export function contactPhoneKeys(c: ContactForDedup): string[] {
+  const out: string[] = [];
+  for (const raw of [c.phone, c.phone2, c.landline]) {
+    const n = normalizePhoneForMatch(raw);
+    if (n.length >= 10 && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
 function sameFirstLast(a: ContactForDedup, b: ContactForDedup): boolean {
   return (
     normalizeGreekName(a.first_name) === normalizeGreekName(b.first_name) &&
@@ -40,9 +52,10 @@ function sameFirstLast(a: ContactForDedup, b: ContactForDedup): boolean {
 }
 
 function samePhone(a: ContactForDedup, b: ContactForDedup): boolean {
-  const pa = normalizePhoneForMatch(a.phone);
-  const pb = normalizePhoneForMatch(b.phone);
-  return pa.length > 0 && pa === pb;
+  const pa = contactPhoneKeys(a);
+  const pb = contactPhoneKeys(b);
+  if (!pa.length || !pb.length) return false;
+  return pa.some((p) => pb.includes(p));
 }
 
 /** Same first name + (same area OR same municipality) */
@@ -76,7 +89,7 @@ function clusterId(token: string): string | null {
   const t = normalizeGreekName(token);
   if (t.length < 2) return null;
   for (let i = 0; i < NAME_ALIAS_CLUSTERS.length; i++) {
-    for (const alias of NAME_ALIAS_CLUSTERS[i]) {
+    for (const alias of NAME_ALIAS_CLUSTERS[i]!) {
       if (t === alias) return `c${i}`;
     }
   }
@@ -169,9 +182,114 @@ export function pairScoreAndReasons(a: ContactForDedup, b: ContactForDedup): { s
     reasons.push("Παρόμοιο όνομα");
   }
 
+  // Same last name + similar first (explicit fuzzy path when score still low)
+  if (
+    !sn &&
+    normalizeGreekName(a.last_name) &&
+    normalizeGreekName(a.last_name) === normalizeGreekName(b.last_name) &&
+    similarNames(a, b)
+  ) {
+    if (!reasons.includes("Παρόμοιο όνομα")) {
+      score += 25;
+      reasons.push("Ίδιο επίθετο + παρόμοιο όνομα");
+    }
+  }
+
+  if (sp && similarNames(a, b) && !sn) {
+    if (!reasons.some((r) => r.includes("όνομα"))) {
+      reasons.push("Ίδιο τηλέφωνο + παρόμοιο όνομα");
+    }
+    score = Math.max(score, 70);
+  }
+
   return { score: Math.min(100, score), reasons: [...new Set(reasons)] };
 }
 
 export function stablePairId(id1: string, id2: string): { small: string; big: string } {
   return id1 < id2 ? { small: id1, big: id2 } : { small: id2, big: id1 };
+}
+
+/**
+ * Efficient candidate pairing for ~70k contacts: bucket by last_name and by phone,
+ * score only within buckets (avoids O(n²) full scan).
+ */
+export function findDuplicatePairs(
+  contacts: ContactForDedup[],
+  opts?: {
+    dismissedKeys?: Set<string>;
+    familyKeys?: Set<string>;
+    minScore?: number;
+    maxPairs?: number;
+  },
+): Array<{ contactA: ContactForDedup; contactB: ContactForDedup; score: number; reasons: string[] }> {
+  const minScore = opts?.minScore ?? 50;
+  const maxPairs = opts?.maxPairs ?? 300;
+  const skip = new Set<string>();
+  for (const k of opts?.dismissedKeys ?? []) skip.add(k);
+  for (const k of opts?.familyKeys ?? []) skip.add(k);
+
+  const byLast = new Map<string, ContactForDedup[]>();
+  const byPhone = new Map<string, ContactForDedup[]>();
+
+  for (const c of contacts) {
+    const ln = normalizeGreekName(c.last_name);
+    if (ln.length >= 2) {
+      const list = byLast.get(ln) ?? [];
+      list.push(c);
+      byLast.set(ln, list);
+    }
+    for (const p of contactPhoneKeys(c)) {
+      const list = byPhone.get(p) ?? [];
+      list.push(c);
+      byPhone.set(p, list);
+    }
+  }
+
+  const seen = new Set<string>();
+  const pairs: Array<{
+    contactA: ContactForDedup;
+    contactB: ContactForDedup;
+    score: number;
+    reasons: string[];
+  }> = [];
+
+  const consider = (a: ContactForDedup, b: ContactForDedup) => {
+    if (a.id === b.id) return;
+    const { small, big } = stablePairId(a.id, b.id);
+    const key = `${small}|${big}`;
+    if (skip.has(key) || seen.has(key)) return;
+    seen.add(key);
+    const { score, reasons } = pairScoreAndReasons(a, b);
+    if (score < minScore) return;
+    pairs.push({
+      contactA: a,
+      contactB: b,
+      score: Math.min(100, score),
+      reasons,
+    });
+  };
+
+  const MAX_BUCKET = 400;
+  for (const bucket of byLast.values()) {
+    if (bucket.length < 2) continue;
+    const list = bucket.length > MAX_BUCKET ? bucket.slice(0, MAX_BUCKET) : bucket;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        consider(list[i]!, list[j]!);
+      }
+    }
+  }
+
+  for (const bucket of byPhone.values()) {
+    if (bucket.length < 2) continue;
+    const list = bucket.length > MAX_BUCKET ? bucket.slice(0, MAX_BUCKET) : bucket;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        consider(list[i]!, list[j]!);
+      }
+    }
+  }
+
+  pairs.sort((x, y) => y.score - x.score);
+  return pairs.slice(0, maxPairs);
 }

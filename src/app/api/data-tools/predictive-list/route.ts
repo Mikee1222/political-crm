@@ -7,6 +7,7 @@ import { todayYmdAthens } from "@/lib/athens-ranges";
 import { nextJsonError } from "@/lib/api-resilience";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 120;
 
 function scoresToJson(rows: PredictiveRow[]) {
   const o: Record<string, { score: number; breakdown: { points: number; reason: string }[] }> = {};

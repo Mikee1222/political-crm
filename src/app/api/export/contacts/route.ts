@@ -6,6 +6,7 @@ import { buildContactsXlsxBuffer } from "@/lib/export-buffers";
 import { nextJsonError } from "@/lib/api-resilience";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 export async function GET() {
   try {

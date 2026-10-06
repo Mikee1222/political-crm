@@ -2,11 +2,10 @@ import { normalizePhoneForMatch } from "@/lib/duplicate-detection";
 
 export type PhoneProblem = "empty" | "invalid";
 
-/** 10 digit GR national: 69xxxxxxxx (mobile) or 2xxxxxxxxx (landline) */
+/** 10 digit GR national: 69… / 6… (mobile) or 2… (landline) */
 export function isValidGreekPhoneNational(digits: string): boolean {
   if (digits.length !== 10) return false;
-  if (digits.startsWith("69")) return true;
-  if (digits.startsWith("2")) return true;
+  if (digits.startsWith("6") || digits.startsWith("2")) return true;
   return false;
 }
 
