@@ -238,11 +238,9 @@ export async function middleware(request: NextRequest) {
 
       navTier = role === "admin" ? "admin" : role === "manager" ? "manager" : "caller";
       const [tierRow, keys] = await Promise.all([
-        supabase
-          .from("roles")
-          .select("access_tier")
-          .eq("name", role)
-          .maybeSingle()
+        Promise.resolve(
+          supabase.from("roles").select("access_tier").eq("name", role).maybeSingle(),
+        )
           .then((r) => r.data)
           .catch(() => null),
         getAllowedPermissionKeysForRole(role).catch(() => null as Set<string> | null),
