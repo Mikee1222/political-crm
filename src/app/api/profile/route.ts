@@ -22,11 +22,20 @@ export async function GET() {
     const crm = await checkCRMAccess();
     if (!crm.allowed) return crm.response;
     const { user, profile, supabase } = crm;
-    const { data: row } = await supabase
-      .from("profiles")
-      .select("full_name, role, avatar_url, preferences, ui_prefs, is_portal, theme")
-      .eq("id", user.id)
-      .maybeSingle();
+
+    // Reuse profile from auth check when it already carries prefs (select *).
+    const profileHasFields = Boolean(profile && "preferences" in profile && "ui_prefs" in profile);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- row may be UserProfile or DB join shape
+    let row: any = profileHasFields ? profile : null;
+    if (!row) {
+      const { data } = await supabase
+        .from("profiles")
+        .select("full_name, role, avatar_url, preferences, ui_prefs, is_portal, theme")
+        .eq("id", user.id)
+        .maybeSingle();
+      row = data;
+    }
+
     const th = (row as { theme?: string } | null)?.theme;
     const roleName = (row?.role as string) ?? profile?.role ?? "caller";
     const permissions: Record<string, boolean> = {};
@@ -34,20 +43,20 @@ export async function GET() {
     let accessTier: string | undefined;
     try {
       const admin = createServiceClient();
-      const { data: tierRow } = await admin
-        .from("roles")
-        .select("access_tier")
-        .eq("name", roleName)
-        .maybeSingle();
+      const [tierResult, permResult] = await Promise.all([
+        admin.from("roles").select("access_tier").eq("name", roleName).maybeSingle(),
+        admin
+          .from("role_permissions")
+          .select("permission_key, allowed")
+          .eq("role_name", roleName)
+          .eq("allowed", true),
+      ]);
+      const tierRow = tierResult.data;
+      const prow = permResult.data;
       const t = (tierRow as { access_tier?: string } | null)?.access_tier;
       if (t === "caller" || t === "manager" || t === "admin") {
         accessTier = t;
       }
-      const { data: prow } = await admin
-        .from("role_permissions")
-        .select("permission_key, allowed")
-        .eq("role_name", roleName)
-        .eq("allowed", true);
       for (const r of prow ?? []) {
         permissions[r.permission_key as string] = true;
       }

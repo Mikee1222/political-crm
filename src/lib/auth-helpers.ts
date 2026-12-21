@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import type { Role } from "@/lib/roles";
+import { parseUiPrefs, type UiPrefs } from "@/lib/list-display-prefs";
 import { mergePreferences, type UserPreferences } from "@/lib/user-preferences";
 import { isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
 
@@ -16,6 +17,8 @@ export type UserProfile = {
   email?: string | null;
   avatar_url?: string | null;
   preferences?: UserPreferences;
+  /** Display / shell UI prefs (list density, etc.). */
+  ui_prefs?: UiPrefs;
   /** CRM theme: dark | light */
   theme?: "dark" | "light" | string;
   permissions?: Record<string, boolean>;
@@ -30,6 +33,7 @@ function profileFromRow(
     created_at?: string;
     avatar_url?: string | null;
     preferences?: unknown;
+    ui_prefs?: unknown;
     theme?: string | null;
   } | null,
   userId: string,
@@ -50,6 +54,7 @@ function profileFromRow(
         (row.preferences as Record<string, unknown> | null) ?? undefined,
         undefined,
       ),
+      ui_prefs: parseUiPrefs(row.ui_prefs ?? null),
       theme: th === "light" || th === "dark" ? th : undefined,
     };
   }
@@ -61,6 +66,7 @@ function profileFromRow(
     email: email ?? null,
     avatar_url: null,
     preferences: mergePreferences(null, null),
+    ui_prefs: parseUiPrefs(null),
   };
 }
 
@@ -93,6 +99,7 @@ export async function getSessionWithProfile() {
           created_at: row.created_at as string,
           avatar_url: (row as { avatar_url?: string | null }).avatar_url,
           preferences: (row as { preferences?: unknown }).preferences,
+          ui_prefs: (row as { ui_prefs?: unknown }).ui_prefs,
           theme: (row as { theme?: string | null }).theme,
         },
         user.id,

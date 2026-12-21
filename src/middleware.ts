@@ -3,7 +3,27 @@ import { pathAllowedByPermissions } from "@/lib/middleware-permissions";
 import { getAllowedPermissionKeysForRole } from "@/lib/permission-check";
 import { redirectWithSession, updateSession } from "@/lib/supabase/middleware";
 import { isPortalOnlyUser } from "@/lib/portal-user-status";
-import { getCachedPortalStatus, setCachedPortalStatus } from "@/lib/portal-user-cache";
+
+// ---- Middleware auth cache (60s TTL, per user) ----
+type MiddlewareAuthEntry = {
+  isPortalUser: boolean;
+  role: string;
+  navTier: "caller" | "manager" | "admin";
+  allowedKeys: Set<string> | null;
+  ts: number;
+};
+const MW_AUTH_CACHE = new Map<string, MiddlewareAuthEntry>();
+const MW_AUTH_TTL = 60_000; // 60 seconds
+
+function getCachedAuth(userId: string): MiddlewareAuthEntry | null {
+  const e = MW_AUTH_CACHE.get(userId);
+  if (!e) return null;
+  if (Date.now() - e.ts > MW_AUTH_TTL) {
+    MW_AUTH_CACHE.delete(userId);
+    return null;
+  }
+  return e;
+}
 
 function isPortalPublicPath(pathname: string) {
   if (pathname === "/portal" || pathname === "/portal/") return true;
@@ -175,38 +195,70 @@ export async function middleware(request: NextRequest) {
 
   let isPortalUser = false;
   let role: string = "caller";
+  let navTier: "caller" | "manager" | "admin" = "caller";
+  let allowedKeys: Set<string> | null = null;
+
   if (isLoggedIn && authUser) {
-    let portalFromService = getCachedPortalStatus(authUser.id);
-    let serviceResolved = portalFromService !== null;
-    const portalPromise =
-      portalFromService === null
-        ? isPortalOnlyUser(authUser.id)
-            .then((v) => {
-              setCachedPortalStatus(authUser.id, v);
-              return v;
-            })
-            .catch((e) => {
-              console.error(
-                "[middleware] isPortalOnlyUser (service role) failed; falling back to RLS profile",
-                e,
-              );
-              return null as boolean | null;
-            })
-        : Promise.resolve(portalFromService);
+    const cached = getCachedAuth(authUser.id);
+    if (cached) {
+      isPortalUser = cached.isPortalUser;
+      role = cached.role;
+      navTier = cached.navTier;
+      allowedKeys = cached.allowedKeys;
+    } else {
+      let portalFromService = false;
+      let serviceResolved = false;
+      const portalPromise = isPortalOnlyUser(authUser.id)
+        .then((v) => {
+          portalFromService = v;
+          serviceResolved = true;
+          return v;
+        })
+        .catch((e) => {
+          console.error(
+            "[middleware] isPortalOnlyUser (service role) failed; falling back to RLS profile",
+            e,
+          );
+          return null as boolean | null;
+        });
 
-    const [{ data: pRow }, portalResult] = await Promise.all([
-      supabase.from("profiles").select("is_portal, role").eq("id", authUser.id).maybeSingle(),
-      portalPromise,
-    ]);
+      const [{ data: pRow }, portalResult] = await Promise.all([
+        supabase.from("profiles").select("is_portal, role").eq("id", authUser.id).maybeSingle(),
+        portalPromise,
+      ]);
 
-    if (portalResult !== null) {
-      portalFromService = portalResult;
-      serviceResolved = true;
+      if (portalResult !== null) {
+        portalFromService = portalResult;
+        serviceResolved = true;
+      }
+      role = (pRow?.role as string) ?? "caller";
+      isPortalUser = serviceResolved
+        ? Boolean(portalFromService)
+        : Boolean((pRow as { is_portal?: boolean } | null)?.is_portal);
+
+      navTier = role === "admin" ? "admin" : role === "manager" ? "manager" : "caller";
+      const [tierRow, keys] = await Promise.all([
+        supabase
+          .from("roles")
+          .select("access_tier")
+          .eq("name", role)
+          .maybeSingle()
+          .then((r) => r.data)
+          .catch(() => null),
+        getAllowedPermissionKeysForRole(role).catch(() => null as Set<string> | null),
+      ]);
+      const t = (tierRow as { access_tier?: string } | null)?.access_tier;
+      if (t === "admin" || t === "manager" || t === "caller") navTier = t;
+      allowedKeys = keys;
+
+      MW_AUTH_CACHE.set(authUser.id, {
+        isPortalUser,
+        role,
+        navTier,
+        allowedKeys,
+        ts: Date.now(),
+      });
     }
-    role = (pRow?.role as string) ?? "caller";
-    isPortalUser = serviceResolved
-      ? Boolean(portalFromService)
-      : Boolean((pRow as { is_portal?: boolean } | null)?.is_portal);
   }
 
   if (isLoggedIn && authUser) {
@@ -294,22 +346,7 @@ export async function middleware(request: NextRequest) {
   }
 
   if (isLoggedIn && !isCrmLoginPage && !isRetellPublic(pathname) && !isPortalUser) {
-    let navTier: "caller" | "manager" | "admin" =
-      role === "admin" ? "admin" : role === "manager" ? "manager" : "caller";
-    try {
-      const { data: tierRow } = await supabase.from("roles").select("access_tier").eq("name", role).maybeSingle();
-      const t = (tierRow as { access_tier?: string } | null)?.access_tier;
-      if (t === "admin" || t === "manager" || t === "caller") navTier = t;
-    } catch {
-      /* roles table may not exist before migration */
-    }
     const legacyCallerBlocked = navTier === "caller";
-    let allowedKeys: Set<string> | null = null;
-    try {
-      allowedKeys = await getAllowedPermissionKeysForRole(role);
-    } catch {
-      /* migration not applied */
-    }
     if (!pathAllowedByPermissions(pathname, allowedKeys, legacyCallerBlocked)) {
       return redirectWithSession(request, "/contacts", sessionResponse);
     }
