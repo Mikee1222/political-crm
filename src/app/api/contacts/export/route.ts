@@ -5,10 +5,10 @@ import { todayYmdAthens } from "@/lib/date-format";
 import { getDefaultContactFilters, searchParamsToFilters } from "@/lib/contacts-filters";
 import { callStatusLabel } from "@/lib/luxury-styles";
 import {
+  buildPrintSelect,
   CONTACTS_EXPORT_LIMIT,
   queryContactsListRows,
   queryContactsPrintRows,
-  SELECT_PRINT,
 } from "@/lib/contacts-list-api";
 import {
   enrichContactsWithGroupCountsAndNames,
@@ -261,6 +261,13 @@ export async function GET(request: NextRequest) {
     // ── Lean JSON print path (no hydrate, no group counts) ─────────────────
     if (format === "json") {
       const t0 = Date.now();
+      const fieldsRaw = sp.get("fields") ?? "";
+      const fields = fieldsRaw
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      const wantGroups = fields.length === 0 || fields.includes("groups");
+      const printSelect = buildPrintSelect(fields.length ? fields : null);
       let printRows: ExportContactRow[] = [];
       let planPath: string | undefined;
       let planReason: string | undefined;
@@ -276,7 +283,7 @@ export async function GET(request: NextRequest) {
             printRows = (await fetchContactsByIncludeIdBatches(
               supabase,
               ids,
-              SELECT_PRINT,
+              printSelect,
               (q) => q,
             )) as ExportContactRow[];
             console.info("[api/contacts/export print timings]", {
@@ -284,6 +291,7 @@ export async function GET(request: NextRequest) {
               ms: Date.now() - tQuery,
               returned: printRows.length,
               plan: "selected-ids",
+              fields: printSelect,
             });
             planPath = "selected-ids";
           }
@@ -292,6 +300,7 @@ export async function GET(request: NextRequest) {
           const result = await queryContactsPrintRows(supabase, f, {
             partialLocation,
             limit: CONTACTS_EXPORT_LIMIT,
+            select: printSelect,
           });
           planPath = result.subPath ?? result.plan.path;
           planReason = result.plan.reason;
@@ -304,6 +313,7 @@ export async function GET(request: NextRequest) {
             reason: result.plan.reason,
             total: result.total,
             returned: printRows.length,
+            fields: printSelect,
           });
         } else {
           return jsonUtf8Error("Η εξαγωγή απαιτεί ενεργά φίλτρα ή επιλεγμένες επαφές.", 403);
@@ -317,26 +327,34 @@ export async function GET(request: NextRequest) {
         return jsonUtf8Error(msg, 400);
       }
 
-      let namesMap: Map<string, string[]>;
-      try {
-        const tGroups = Date.now();
-        namesMap = await fetchGroupNamesByContactId(
-          supabase,
-          printRows.map((r) => r.id),
-          { concurrency: 5 },
-        );
+      let namesMap = new Map<string, string[]>();
+      if (wantGroups && printRows.length) {
+        try {
+          const tGroups = Date.now();
+          namesMap = await fetchGroupNamesByContactId(
+            supabase,
+            printRows.map((r) => r.id),
+            { concurrency: 5 },
+          );
+          console.info("[api/contacts/export print timings]", {
+            stage: "groups",
+            ms: Date.now() - tGroups,
+            contacts: printRows.length,
+          });
+        } catch (err) {
+          logSupabaseError(err, "fetchGroupNamesByContactId");
+          const msg =
+            err && typeof err === "object" && "message" in err && typeof (err as { message: unknown }).message === "string"
+              ? (err as { message: string }).message
+              : "Σφάλμα ονομάτων ομάδων";
+          return jsonUtf8Error(msg, 400);
+        }
+      } else {
         console.info("[api/contacts/export print timings]", {
           stage: "groups",
-          ms: Date.now() - tGroups,
-          contacts: printRows.length,
+          ms: 0,
+          skipped: true,
         });
-      } catch (err) {
-        logSupabaseError(err, "fetchGroupNamesByContactId");
-        const msg =
-          err && typeof err === "object" && "message" in err && typeof (err as { message: unknown }).message === "string"
-            ? (err as { message: string }).message
-            : "Σφάλμα ονομάτων ομάδων";
-        return jsonUtf8Error(msg, 400);
       }
 
       console.info("[api/contacts/export print timings]", {
@@ -349,16 +367,11 @@ export async function GET(request: NextRequest) {
 
       return new Response(
         JSON.stringify({
-          contacts: printRows.map((r) => ({
-            id: r.id,
-            first_name: r.first_name,
-            last_name: r.last_name,
-            father_name: r.father_name,
-            phone: r.phone,
-            municipality: r.municipality,
-            groups: namesMap.get(r.id) ?? [],
-            political_stance: r.political_stance,
-          })),
+          contacts: printRows.map((r) => {
+            const base: Record<string, unknown> = { ...r };
+            if (wantGroups) base.groups = namesMap.get(r.id) ?? [];
+            return base;
+          }),
         }),
         {
           status: 200,

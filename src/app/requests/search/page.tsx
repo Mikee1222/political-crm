@@ -1,9 +1,15 @@
 "use client";
 
-import { Filter, SlidersHorizontal } from "lucide-react";
+import { Filter, Printer, SlidersHorizontal } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CrmErrorBoundary } from "@/components/crm-error-boundary";
+import { PrintOptionsDialog } from "@/components/print/print-options-dialog";
+import { useFormToast } from "@/contexts/form-toast-context";
+import { useResolveAuthorName } from "@/contexts/staff-aliases-context";
+import type { PrintOptions, PrintRow } from "@/lib/print/types";
+import { applyPrintRange } from "@/lib/print/transform";
+import { PRINT_FETCH_TIMEOUT_MS } from "@/lib/print/execute-print";
 import {
   buildRequestSearchFilterChips,
   RequestSearchFilterChips,
@@ -78,6 +84,8 @@ function RequestSearchPageInner() {
   const { openRequestTab } = useContactTabs();
   const { colors: statusColors } = useRequestStatusColors();
   const { categoryNames, handlerNames } = useRequestFilterOptions();
+  const { showToast } = useFormToast();
+  const resolveName = useResolveAuthorName();
 
   const [draftFilters, setDraftFilters] = useState<RequestListFilters>(getDefaultRequestFilters);
   const [appliedFilters, setAppliedFilters] = useState<RequestListFilters | null>(null);
@@ -89,6 +97,7 @@ function RequestSearchPageInner() {
   const [slowSearch, setSlowSearch] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   const [restoredFromCache, setRestoredFromCache] = useState(false);
   const loadSeqRef = useRef(0);
   const sessionInitRef = useRef(false);
@@ -431,6 +440,62 @@ function RequestSearchPageInner() {
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  const toPrintRow = useCallback(
+    (r: RequestSearchResult): PrintRow => {
+      const contact = r.contacts
+        ? `${r.contacts.first_name} ${r.contacts.last_name}`.trim()
+        : "";
+      return {
+        id: r.id,
+        request_code: r.request_code,
+        contact_name: contact,
+        category: r.category,
+        status: r.status,
+        assignee: r.assigned_to ? resolveName(r.assigned_to) : "",
+        created_at: r.created_at,
+        title: r.title,
+      };
+    },
+    [resolveName],
+  );
+
+  const printSampleRows = useMemo(() => requests.map(toPrintRow), [requests, toPrintRow]);
+
+  const fetchPrintRows = useCallback(
+    async (opts: PrintOptions): Promise<PrintRow[]> => {
+      if (opts.rangeMode === "current_page" || !appliedFilters) {
+        return applyPrintRange(printSampleRows, "current_page", {
+          firstN: opts.firstN,
+          fromRow: opts.fromRow,
+          toRow: opts.toRow,
+        });
+      }
+
+      const all: PrintRow[] = [];
+      const pageSize = 100;
+      const maxPages = Math.max(1, Math.ceil(Math.min(total, 10_000) / pageSize));
+      for (let p = 1; p <= maxPages; p++) {
+        const params = requestFiltersToSearchParams({ ...appliedFilters, page: String(p) });
+        params.set("page_size", String(pageSize));
+        params.set("skip_counts", "1");
+        const res = await fetchWithTimeout(`/api/requests?${params.toString()}`, {
+          timeoutMs: PRINT_FETCH_TIMEOUT_MS,
+        });
+        if (!res.ok) throw new Error("Αποτυχία φόρτωσης αιτημάτων για εκτύπωση.");
+        const data = (await res.json().catch(() => ({}))) as {
+          data?: RequestSearchResult[];
+          requests?: RequestSearchResult[];
+        };
+        const list = data.data ?? data.requests ?? [];
+        if (!list.length) break;
+        for (const row of list) all.push(toPrintRow(row));
+        if (list.length < pageSize) break;
+      }
+      return all;
+    },
+    [appliedFilters, printSampleRows, toPrintRow, total],
+  );
+
   const filtersPanel = (
     <RequestSearchFiltersPanel
       filters={draftFilters}
@@ -500,6 +565,19 @@ function RequestSearchPageInner() {
                 </button>
                 <ListDisplayControl compactOnMobile />
               </>
+            }
+            trailingActions={
+              hasSearched ? (
+                <button
+                  type="button"
+                  className={cn(lux.btnSecondary, "inline-flex !h-9 !min-h-9 !rounded-lg !px-3 !py-0 text-xs")}
+                  onClick={() => setPrintOpen(true)}
+                  disabled={!total}
+                >
+                  <Printer className="h-3.5 w-3.5" aria-hidden />
+                  Εκτύπωση
+                </button>
+              ) : undefined
             }
           />
           </div>
@@ -614,6 +692,18 @@ function RequestSearchPageInner() {
       >
         {mobileFiltersPanel}
       </MobileFilterSheet>
+
+      <PrintOptionsDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        entityType="requests"
+        sampleRows={printSampleRows}
+        totalCount={total}
+        currentPageCount={requests.length}
+        filterSummary={filterSummaryLabel ?? undefined}
+        fetchRows={fetchPrintRows}
+        onToast={(msg, type) => showToast(msg, type === "error" ? "error" : "success")}
+      />
     </div>
   );
 }

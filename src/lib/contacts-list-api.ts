@@ -50,6 +50,47 @@ const SELECT_LIST_BATCH =
 export const SELECT_PRINT =
   "id, last_name, first_name, father_name, phone, municipality, political_stance";
 
+const PRINT_FIELD_ALLOWLIST = new Set([
+  "id",
+  "last_name",
+  "first_name",
+  "father_name",
+  "phone",
+  "phone2",
+  "municipality",
+  "area",
+  "political_stance",
+  "call_status",
+  "notes",
+  "created_at",
+]);
+
+/** Build a PostgREST select list from `fields=` (print JSON). Always includes `id`. */
+export function buildPrintSelect(fields: string[] | null | undefined): string {
+  if (!fields?.length) return SELECT_PRINT;
+  const cols = new Set<string>(["id"]);
+  for (const f of fields) {
+    const key = f.trim();
+    if (!key || key === "groups") continue; // groups come from junction join
+    if (PRINT_FIELD_ALLOWLIST.has(key)) cols.add(key);
+  }
+  if (cols.size <= 1) return SELECT_PRINT;
+  return [...cols].join(", ");
+}
+
+export function projectPrintContactRow(
+  row: Record<string, unknown>,
+  select: string,
+): Record<string, unknown> {
+  const keys = select.split(",").map((s) => s.trim()).filter(Boolean);
+  const out: Record<string, unknown> = { id: row.id };
+  for (const k of keys) {
+    if (k === "id") continue;
+    out[k] = row[k] ?? null;
+  }
+  return out;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type QueryBuilder = any;
 
@@ -826,18 +867,6 @@ export async function queryContactsListRows(
   };
 }
 
-function toPrintContactRow(row: Record<string, unknown>): Record<string, unknown> {
-  return {
-    id: row.id,
-    last_name: row.last_name ?? null,
-    first_name: row.first_name ?? null,
-    father_name: row.father_name ?? null,
-    phone: row.phone ?? null,
-    municipality: row.municipality ?? null,
-    political_stance: row.political_stance ?? null,
-  };
-}
-
 /**
  * Lean print/export path: same filter plan as the list API, but only print columns
  * and parallel range pages on the default SQL path (skips heavy SELECT_LIST).
@@ -845,20 +874,22 @@ function toPrintContactRow(row: Record<string, unknown>): Record<string, unknown
 export async function queryContactsPrintRows(
   supabase: SupabaseClient,
   f: ContactListFilters,
-  opts: { partialLocation?: boolean; limit?: number } = {},
+  opts: { partialLocation?: boolean; limit?: number; select?: string } = {},
 ): Promise<ContactsListRowsResult> {
   const partialLocation = opts.partialLocation ?? false;
   const limit = Math.min(
     CONTACTS_EXPORT_LIMIT,
     Math.max(1, opts.limit ?? CONTACTS_EXPORT_LIMIT),
   );
+  const select = opts.select?.trim() || SELECT_PRINT;
+  const project = (row: Record<string, unknown>) => projectPrintContactRow(row, select);
 
   // Advanced RPC already pages; reuse and trim columns.
   if (canUseAdvancedSearchRpc(f, { partialLocation })) {
     const result = await queryContactsListRows(supabase, f, { partialLocation, limit });
     return {
       ...result,
-      contacts: result.contacts.map(toPrintContactRow),
+      contacts: result.contacts.map(project),
     };
   }
 
@@ -878,7 +909,7 @@ export async function queryContactsPrintRows(
     const result = await queryContactsListRows(supabase, f, { partialLocation, limit });
     return {
       ...result,
-      contacts: result.contacts.map(toPrintContactRow),
+      contacts: result.contacts.map(project),
     };
   }
 
@@ -889,7 +920,7 @@ export async function queryContactsPrintRows(
     const result = await queryContactsListRows(supabase, f, { partialLocation, limit });
     return {
       ...result,
-      contacts: result.contacts.map(toPrintContactRow),
+      contacts: result.contacts.map(project),
     };
   }
 
@@ -906,7 +937,7 @@ export async function queryContactsPrintRows(
     (from, to) => {
       let query: QueryBuilder = supabase
         .from("contacts")
-        .select(SELECT_PRINT)
+        .select(select)
         .order("last_name", { ascending: true })
         .order("first_name", { ascending: true })
         .order("id", { ascending: true });
@@ -923,7 +954,7 @@ export async function queryContactsPrintRows(
 
   const rows = refineRowsWithColumnFilters(batched, f, filterResolution, partialLocation);
   const total = knownTotal > 0 ? knownTotal : rows.length;
-  const contacts = rows.slice(0, limit).map(toPrintContactRow);
+  const contacts = rows.slice(0, limit).map(project);
   return {
     contacts,
     total,

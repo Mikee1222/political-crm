@@ -20,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Printer,
   UserPlus,
   Users,
   XCircle,
@@ -28,8 +29,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { useParams } from "next/navigation";
 import { CallTranscriptBlock } from "@/components/call-transcript-block";
+import { PrintOptionsDialog } from "@/components/print/print-options-dialog";
 import { hasCallTranscript } from "@/lib/call-transcript";
 import { formatGreekContactName } from "@/lib/contact-display-name";
+import { PRINT_FETCH_TIMEOUT_MS } from "@/lib/print/execute-print";
+import { applyPrintRange } from "@/lib/print/transform";
+import type { PrintOptions, PrintRow } from "@/lib/print/types";
 import {
   Bar,
   BarChart,
@@ -371,6 +376,7 @@ export default function CampaignDetailPage() {
   const [metaSaving, setMetaSaving] = useState(false);
   const [analytics, setAnalytics] = useState<CampaignAnalyticsPayload | null>(null);
   const [contactSort, setContactSort] = useState<"status" | "name" | "calls">("status");
+  const [printOpen, setPrintOpen] = useState(false);
   const { showToast } = useFormToast();
 
   useEffect(() => {
@@ -689,6 +695,65 @@ export default function CampaignDetailPage() {
   const contactTotalDisplay = live?.contactTotal ?? data?.contactTotal ?? 0;
   const successRate =
     s && s.total > 0 ? Math.round((s.positive / s.total) * 1000) / 10 : 0;
+
+  const printSampleRows = useMemo<PrintRow[]>(() => {
+    return (data?.assigned_contacts ?? []).map((row) => {
+      const n = row.contact;
+      return {
+        id: row.contact_id,
+        last_name: n?.last_name ?? "",
+        first_name: n?.first_name ?? "",
+        phone: n?.phone ?? null,
+        phone2: n?.phone2 ?? null,
+        campaign_status: row.campaign_status?.label ?? "",
+        call_count: row.call_count,
+        municipality: null,
+      };
+    });
+  }, [data?.assigned_contacts]);
+
+  const fetchCampaignPrintRows = useCallback(
+    async (opts: PrintOptions): Promise<PrintRow[]> => {
+      if (opts.rangeMode === "current_page" || !id) {
+        return applyPrintRange(printSampleRows, "current_page", {
+          firstN: opts.firstN,
+          fromRow: opts.fromRow,
+          toRow: opts.toRow,
+        });
+      }
+      const totalAssigned = data?.assigned_pagination.total ?? printSampleRows.length;
+      const pageSize = 100;
+      const pages = Math.max(1, Math.ceil(Math.min(totalAssigned, 10_000) / pageSize));
+      const all: PrintRow[] = [];
+      for (let p = 1; p <= pages; p++) {
+        const q = new URLSearchParams();
+        q.set("page", String(p));
+        q.set("page_size", String(pageSize));
+        const res = await fetchWithTimeout(`/api/campaigns/${id}?${q.toString()}`, {
+          timeoutMs: PRINT_FETCH_TIMEOUT_MS,
+        });
+        if (!res.ok) throw new Error("Αποτυχία φόρτωσης επαφών εκστρατείας.");
+        const j = (await res.json()) as { assigned_contacts?: AssignedRow[] };
+        const list = j.assigned_contacts ?? [];
+        if (!list.length) break;
+        for (const row of list) {
+          const n = row.contact;
+          all.push({
+            id: row.contact_id,
+            last_name: n?.last_name ?? "",
+            first_name: n?.first_name ?? "",
+            phone: n?.phone ?? null,
+            phone2: n?.phone2 ?? null,
+            campaign_status: row.campaign_status?.label ?? "",
+            call_count: row.call_count,
+          });
+        }
+        if (list.length < pageSize) break;
+      }
+      return all;
+    },
+    [id, data?.assigned_pagination.total, printSampleRows],
+  );
 
   const sortedContacts = useMemo(() => {
     const rows = [...(data?.assigned_contacts ?? [])];
@@ -1506,6 +1571,15 @@ export default function CampaignDetailPage() {
                 <UserPlus className="h-4 w-4" />
                 Προσθήκη Επαφής
               </button>
+              <button
+                type="button"
+                className={lux.btnSecondary + " !min-h-10 w-full gap-2 !py-2 sm:w-auto"}
+                disabled={!data?.assigned_pagination.total}
+                onClick={() => setPrintOpen(true)}
+              >
+                <Printer className="h-4 w-4" />
+                Εκτύπωση
+              </button>
               <ListDisplayControl compactOnMobile className="self-end sm:self-auto" />
             </div>
           </div>
@@ -1850,6 +1924,18 @@ export default function CampaignDetailPage() {
           </div>
         )}
       </div>
+
+      <PrintOptionsDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        entityType="campaigns"
+        sampleRows={printSampleRows}
+        totalCount={data?.assigned_pagination.total ?? 0}
+        currentPageCount={printSampleRows.length}
+        filterSummary={c ? `Εκστρατεία: ${c.name}` : undefined}
+        fetchRows={fetchCampaignPrintRows}
+        onToast={(msg, type) => showToast(msg, type === "error" ? "error" : "success")}
+      />
     </div>
   );
 }

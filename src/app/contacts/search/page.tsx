@@ -25,11 +25,18 @@ import { MobileFilterSheet } from "@/components/mobile/mobile-filter-sheet";
 import { SearchFilterActions } from "@/components/search/search-filter-actions";
 import type { ContactSearchFiltersPanelHandle } from "@/components/contacts/search/contact-search-filters-panel";
 import { ListDisplayControl } from "@/components/lists/list-display-control";
+import {
+  contactPrintApiFields,
+  PrintOptionsDialog,
+} from "@/components/print/print-options-dialog";
 import { PageHeader } from "@/components/ui/page-header";
 import { useContactTabs } from "@/contexts/contact-tabs-context";
 import { useFormToast } from "@/contexts/form-toast-context";
 import { useProfile } from "@/contexts/profile-context";
 import { CONTACT_LIST_FETCH_TIMEOUT_MS, fetchWithTimeout } from "@/lib/client-fetch";
+import { PRINT_FETCH_TIMEOUT_MS } from "@/lib/print/execute-print";
+import { applyPrintRange } from "@/lib/print/transform";
+import type { PrintOptions, PrintRow } from "@/lib/print/types";
 import type { ContactGroupRow } from "@/lib/contact-groups";
 import {
   cloneContactListFilters,
@@ -61,20 +68,6 @@ import { cn } from "@/lib/utils";
 const PAGE_SIZE = 50;
 const FILTERS_WIDTH = 320;
 const STORAGE_FILTERS_OPEN = "crm-contact-search-filters-open";
-const PRINT_FETCH_TIMEOUT_MS = 120_000;
-const PRINT_ROW_CHUNK = 500;
-const PRINT_HEADERS = ["Επώνυμο", "Όνομα", "Πατρώνυμο", "Τηλέφωνο", "Δήμος", "Ομάδες", "Πολιτική στάση"] as const;
-
-type PrintableContactRow = {
-  id: string;
-  first_name: string;
-  last_name: string;
-  father_name: string | null;
-  phone: string | null;
-  municipality: string | null;
-  groups: string[];
-  political_stance: string | null;
-};
 
 function readSearchScrollY(nested: HTMLElement | null): number {
   if (nested && nested.scrollHeight > nested.clientHeight + 2) return nested.scrollTop;
@@ -92,14 +85,6 @@ function restoreSearchScrollY(nested: HTMLElement | null, scrollY: number) {
   else window.scrollTo({ top: scrollY });
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
 
 function ContactSearchPageInner() {
   const router = useRouter();
@@ -124,7 +109,7 @@ function ContactSearchPageInner() {
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveName, setSaveName] = useState("");
   const [savingFilters, setSavingFilters] = useState(false);
-  const [printing, setPrinting] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [restoredFromCache, setRestoredFromCache] = useState(false);
@@ -651,227 +636,54 @@ function ContactSearchPageInner() {
     }
   }, [buildExportParams, showToast]);
 
-  const handlePrint = useCallback(async () => {
-    const params = buildExportParams();
-    if (!params) return;
+  const printSampleRows = useMemo<PrintRow[]>(
+    () =>
+      contacts.map((c) => ({
+        id: c.id,
+        last_name: c.last_name,
+        first_name: c.first_name,
+        father_name: c.father_name ?? null,
+        phone: c.phone ?? null,
+        phone2: c.phone2 ?? null,
+        municipality: c.municipality ?? null,
+        groups: (c.group_names?.length
+          ? c.group_names
+          : c.contact_groups?.name
+            ? [c.contact_groups.name]
+            : []) as string[],
+        call_status: c.call_status ?? null,
+      })),
+    [contacts],
+  );
 
-    // Open immediately (same user gesture) so the browser does not block the print popup.
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) {
-      showToast("Το παράθυρο εκτύπωσης μπλοκαρίστηκε από τον browser.", "error");
-      return;
-    }
-
-    const expectedCount = total > 0 ? total : 0;
-    const expectedLabel = expectedCount > 0 ? expectedCount.toLocaleString("el-GR") : "…";
-
-    const writePrintDocument = (html: string) => {
-      try {
-        printWindow.document.open();
-        printWindow.document.write(html);
-        printWindow.document.close();
-      } catch {
-        showToast("Αποτυχία εκτύπωσης.", "error");
-        try {
-          printWindow.close();
-        } catch {
-          /* ignore */
-        }
+  const fetchPrintRows = useCallback(
+    async (opts: PrintOptions): Promise<PrintRow[]> => {
+      if (opts.rangeMode === "current_page") {
+        return applyPrintRange(printSampleRows, "current_page", {
+          firstN: opts.firstN,
+          fromRow: opts.fromRow,
+          toRow: opts.toRow,
+        });
       }
-    };
 
-    writePrintDocument(`<!doctype html>
-<html lang="el">
-<head>
-  <meta charset="utf-8" />
-  <title>Εκτύπωση</title>
-  <style>
-    body { font-family: Arial, sans-serif; margin: 0; padding: 40px 24px; color: #111827; background: #fff; text-align: center; }
-    p { font-size: 16px; margin: 8px 0; }
-    .spinner {
-      width: 36px; height: 36px; margin: 0 auto 16px;
-      border: 3px solid #e5e7eb; border-top-color: #1e3a5f; border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .seconds { font-size: 13px; color: #6b7280; }
-  </style>
-</head>
-<body>
-  <div class="spinner" aria-hidden="true"></div>
-  <p id="status">Προετοιμασία εκτύπωσης για ${escapeHtml(expectedLabel)} επαφές…</p>
-  <p class="seconds" id="elapsed">0 δευτ.</p>
-  <script>
-    (function () {
-      var start = Date.now();
-      var el = document.getElementById("elapsed");
-      setInterval(function () {
-        if (!el) return;
-        var s = Math.floor((Date.now() - start) / 1000);
-        el.textContent = s + " δευτ.";
-      }, 250);
-    })();
-  </script>
-</body>
-</html>`);
-
-    setPrinting(true);
-    try {
+      const params = buildExportParams();
+      if (!params) throw new Error("Δεν υπάρχουν φίλτρα για εκτύπωση.");
       params.set("format", "json");
+      const fields = contactPrintApiFields(opts);
+      if (fields.length) params.set("fields", fields.join(","));
+
       const res = await fetchWithTimeout(`/api/contacts/export?${params.toString()}`, {
         timeoutMs: PRINT_FETCH_TIMEOUT_MS,
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        const message = err.error ?? "Αποτυχία εκτύπωσης.";
-        showToast(message, "error");
-        writePrintDocument(`<!doctype html>
-<html lang="el">
-<head><meta charset="utf-8" /><title>Σφάλμα εκτύπωσης</title></head>
-<body style="font-family:Arial,sans-serif;padding:40px 24px;">
-  <p>${escapeHtml(message)}</p>
-</body>
-</html>`);
-        return;
+        throw new Error(err.error ?? "Αποτυχία φόρτωσης δεδομένων εκτύπωσης.");
       }
-      const data = (await res.json().catch(() => ({}))) as { contacts?: PrintableContactRow[] };
-      const printRows = data.contacts ?? [];
-      const printDate = new Intl.DateTimeFormat("el-GR", {
-        dateStyle: "short",
-      }).format(new Date());
-      const title = `Αποτελέσματα Αναζήτησης Επαφών — ${printDate}`;
-      const filterSummary = chips.length > 0 ? chips.map((chip) => chip.label).join(" | ") : "Χωρίς φίλτρα";
-      const countLabel = printRows.length.toLocaleString("el-GR");
-
-      const rowHtmlChunks: string[] = [];
-      for (let i = 0; i < printRows.length; i += PRINT_ROW_CHUNK) {
-        const slice = printRows.slice(i, i + PRINT_ROW_CHUNK);
-        rowHtmlChunks.push(
-          slice
-            .map((row) => {
-              const cells = [
-                row.last_name || "",
-                row.first_name || "",
-                row.father_name || "",
-                row.phone || "",
-                row.municipality || "",
-                (row.groups ?? []).join(", "),
-                row.political_stance || "",
-              ];
-              return `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`;
-            })
-            .join(""),
-        );
-      }
-
-      const shell = `<!doctype html>
-<html lang="el">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(title)}</title>
-  <style>
-    :root { color-scheme: light; }
-    body { font-family: Arial, sans-serif; margin: 0; color: #111827; background: #fff; }
-    .print-root { padding: 20px 24px; }
-    h1 { margin: 0 0 8px; font-size: 20px; }
-    .print-meta { margin: 0 0 12px; font-size: 12px; color: #374151; }
-    .print-count { margin: 0 0 12px; font-size: 12px; color: #374151; }
-    .print-actions { margin: 0 0 16px; display: flex; gap: 8px; }
-    .print-actions button {
-      font-family: Arial, sans-serif; font-size: 14px; padding: 8px 16px;
-      border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb; cursor: pointer;
-    }
-    .print-actions button.primary { background: #1e3a5f; color: #fff; border-color: #1e3a5f; }
-    .build-status { margin: 0 0 12px; font-size: 13px; color: #6b7280; }
-    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; vertical-align: top; font-size: 12px; word-break: break-word; }
-    thead { display: table-header-group; }
-    thead th { background: #f3f4f6; font-weight: 700; }
-    tr { page-break-inside: avoid; }
-    @media print {
-      html, body { margin: 0; padding: 0; }
-      .print-root { padding: 0; }
-      .print-actions, .build-status { display: none !important; }
-      @page { size: A4 landscape; margin: 10mm; }
-    }
-  </style>
-</head>
-<body>
-  <div class="print-root">
-    <div class="print-actions">
-      <button type="button" class="primary" id="btn-print">Εκτύπωση</button>
-      <button type="button" id="btn-close">Κλείσιμο</button>
-    </div>
-    <p class="build-status" id="build-status">Προετοιμασία πίνακα…</p>
-    <h1>${escapeHtml(title)}</h1>
-    <p class="print-meta">${escapeHtml(filterSummary)}</p>
-    <p class="print-count">${escapeHtml(`Σύνολο αποτελεσμάτων: ${countLabel}`)}</p>
-    <table>
-      <thead>
-        <tr>${PRINT_HEADERS.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr>
-      </thead>
-      <tbody id="print-tbody"></tbody>
-    </table>
-  </div>
-  <script>
-    (function () {
-      var chunks = ${JSON.stringify(rowHtmlChunks)};
-      var tbody = document.getElementById("print-tbody");
-      var statusEl = document.getElementById("build-status");
-      var btnPrint = document.getElementById("btn-print");
-      var btnClose = document.getElementById("btn-close");
-      if (btnPrint) btnPrint.addEventListener("click", function () { window.print(); });
-      if (btnClose) btnClose.addEventListener("click", function () { window.close(); });
-      window.addEventListener("afterprint", function () { window.close(); });
-
-      if (!chunks.length) {
-        if (tbody) tbody.innerHTML = '<tr><td colspan="7">Δεν βρέθηκαν επαφές.</td></tr>';
-        if (statusEl) statusEl.style.display = "none";
-        setTimeout(function () { window.print(); }, 300);
-        return;
-      }
-
-      var i = 0;
-      function nextChunk() {
-        if (!tbody) return;
-        if (i >= chunks.length) {
-          if (statusEl) statusEl.style.display = "none";
-          setTimeout(function () { window.print(); }, 300);
-          return;
-        }
-        var tmp = document.createElement("tbody");
-        tmp.innerHTML = chunks[i];
-        while (tmp.firstChild) tbody.appendChild(tmp.firstChild);
-        i += 1;
-        if (statusEl) {
-          statusEl.textContent = "Προετοιμασία πίνακα… " + Math.min(100, Math.round((i / chunks.length) * 100)) + "%";
-        }
-        if (typeof requestAnimationFrame === "function") {
-          requestAnimationFrame(function () { setTimeout(nextChunk, 0); });
-        } else {
-          setTimeout(nextChunk, 0);
-        }
-      }
-      nextChunk();
-    })();
-  </script>
-</body>
-</html>`;
-      writePrintDocument(shell);
-    } catch {
-      const message = "Αποτυχία εκτύπωσης.";
-      showToast(message, "error");
-      writePrintDocument(`<!doctype html>
-<html lang="el">
-<head><meta charset="utf-8" /><title>Σφάλμα εκτύπωσης</title></head>
-<body style="font-family:Arial,sans-serif;padding:40px 24px;">
-  <p>${escapeHtml(message)}</p>
-</body>
-</html>`);
-    } finally {
-      setPrinting(false);
-    }
-  }, [buildExportParams, chips, showToast, total]);
+      const data = (await res.json().catch(() => ({}))) as { contacts?: PrintRow[] };
+      return data.contacts ?? [];
+    },
+    [buildExportParams, printSampleRows],
+  );
 
   const [filtersToSave, setFiltersToSave] = useState<ContactListFilters | null>(null);
 
@@ -1052,7 +864,7 @@ function ContactSearchPageInner() {
             }
             exportButton={
               hasSearched && hasMinRole(profile?.role, "manager")
-                ? { onClick: () => void handleExport(), disabled: !total || exporting || printing }
+                ? { onClick: () => void handleExport(), disabled: !total || exporting }
                 : undefined
             }
             trailingActions={
@@ -1060,8 +872,8 @@ function ContactSearchPageInner() {
                 <button
                   type="button"
                   className={cn(lux.btnSecondary, "inline-flex !h-9 !min-h-9 !rounded-lg !px-3 !py-0 text-xs")}
-                  onClick={() => void handlePrint()}
-                  disabled={!total || printing || exporting}
+                  onClick={() => setPrintOpen(true)}
+                  disabled={!total || exporting}
                 >
                   <Printer className="h-3.5 w-3.5" aria-hidden />
                   Εκτύπωση
@@ -1192,6 +1004,19 @@ function ContactSearchPageInner() {
           </button>
         </div>
       </CenteredModal>
+
+      <PrintOptionsDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        entityType="contacts"
+        sampleRows={printSampleRows}
+        totalCount={total}
+        currentPageCount={contacts.length}
+        filterSummary={filterSummaryLabel ?? undefined}
+        officeName={profile?.full_name ?? undefined}
+        fetchRows={fetchPrintRows}
+        onToast={(msg, type) => showToast(msg, type === "error" ? "error" : "success")}
+      />
         </div>
       </div>
     </div>

@@ -13,6 +13,7 @@ function mergeUiPrefs(existing: unknown, patch: Partial<UiPrefs> | null | undefi
   return {
     ...base,
     list: patch.list != null ? parseListDisplayPrefs(patch.list) : base.list,
+    print: patch.print !== undefined ? patch.print : base.print,
   };
 }
 

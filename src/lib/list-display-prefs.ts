@@ -18,6 +18,8 @@ export type ListDisplayPrefs = {
 
 export type UiPrefs = {
   list?: ListDisplayPrefs;
+  /** Print presets + last options — see `@/lib/print/presets`. */
+  print?: unknown;
 };
 
 const DENSITIES: readonly ListDensity[] = ["compact", "normal", "comfortable"];
@@ -96,6 +98,7 @@ export function parseUiPrefs(raw: unknown): UiPrefs {
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return {
     list: o.list != null ? parseListDisplayPrefs(o.list) : undefined,
+    print: o.print != null ? o.print : undefined,
   };
 }
 
