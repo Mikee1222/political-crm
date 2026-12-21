@@ -3,6 +3,7 @@ import { pathAllowedByPermissions } from "@/lib/middleware-permissions";
 import { getAllowedPermissionKeysForRole } from "@/lib/permission-check";
 import { redirectWithSession, updateSession } from "@/lib/supabase/middleware";
 import { isPortalOnlyUser } from "@/lib/portal-user-status";
+import { getCachedPortalStatus, setCachedPortalStatus } from "@/lib/portal-user-cache";
 
 function isPortalPublicPath(pathname: string) {
   if (pathname === "/portal" || pathname === "/portal/") return true;
@@ -175,22 +176,36 @@ export async function middleware(request: NextRequest) {
   let isPortalUser = false;
   let role: string = "caller";
   if (isLoggedIn && authUser) {
-    let portalFromService = false;
-    let serviceResolved = false;
-    try {
-      portalFromService = await isPortalOnlyUser(authUser.id);
+    let portalFromService = getCachedPortalStatus(authUser.id);
+    let serviceResolved = portalFromService !== null;
+    const portalPromise =
+      portalFromService === null
+        ? isPortalOnlyUser(authUser.id)
+            .then((v) => {
+              setCachedPortalStatus(authUser.id, v);
+              return v;
+            })
+            .catch((e) => {
+              console.error(
+                "[middleware] isPortalOnlyUser (service role) failed; falling back to RLS profile",
+                e,
+              );
+              return null as boolean | null;
+            })
+        : Promise.resolve(portalFromService);
+
+    const [{ data: pRow }, portalResult] = await Promise.all([
+      supabase.from("profiles").select("is_portal, role").eq("id", authUser.id).maybeSingle(),
+      portalPromise,
+    ]);
+
+    if (portalResult !== null) {
+      portalFromService = portalResult;
       serviceResolved = true;
-    } catch (e) {
-      console.error("[middleware] isPortalOnlyUser (service role) failed; falling back to RLS profile", e);
     }
-    const { data: pRow } = await supabase
-      .from("profiles")
-      .select("is_portal, role")
-      .eq("id", authUser.id)
-      .maybeSingle();
     role = (pRow?.role as string) ?? "caller";
     isPortalUser = serviceResolved
-      ? portalFromService
+      ? Boolean(portalFromService)
       : Boolean((pRow as { is_portal?: boolean } | null)?.is_portal);
   }
 

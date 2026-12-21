@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
@@ -56,7 +64,10 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const loadProfile = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetchWithTimeout("/api/profile", { timeoutMs: CLIENT_FETCH_TIMEOUT_MS, credentials: "same-origin" });
+      const res = await fetchWithTimeout("/api/profile", {
+        timeoutMs: CLIENT_FETCH_TIMEOUT_MS,
+        credentials: "same-origin",
+      });
       if (!res.ok) {
         setProfile(null);
         return;
@@ -98,14 +109,23 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     void (async () => {
       setSessionResolved(false);
+      setLoading(true);
       const supabase = createClient();
-      const {
-        data: { user },
-        error: sessionErr,
-      } = await supabase.auth.getUser();
-      if (cancelled) {
-        return;
-      }
+
+      // Parallel: session check + profile fetch (profile 401 if unauthenticated).
+      const [authResult, profileRes] = await Promise.all([
+        supabase.auth.getUser(),
+        fetchWithTimeout("/api/profile", {
+          timeoutMs: CLIENT_FETCH_TIMEOUT_MS,
+          credentials: "same-origin",
+        }).catch(() => null),
+      ]);
+
+      if (cancelled) return;
+
+      const sessionErr = authResult.error;
+      const user = authResult.data.user;
+
       if (sessionErr && isInvalidRefreshTokenError(sessionErr)) {
         try {
           await supabase.auth.signOut();
@@ -119,24 +139,42 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
         window.location.assign("/login");
         return;
       }
+
       crmSessionReadyRef.current = true;
       setSessionResolved(true);
+
       if (!user) {
         setProfile(null);
         setLoading(false);
         window.location.assign("/login");
         return;
       }
-      await loadProfile();
+
+      if (profileRes?.ok) {
+        try {
+          const data = (await profileRes.json()) as { profile: Profile };
+          if (!cancelled) setProfile(data.profile);
+        } catch {
+          if (!cancelled) setProfile(null);
+        }
+      } else if (!cancelled) {
+        // Parallel fetch failed (e.g. race) — fall back to dedicated load.
+        await loadProfile();
+        return;
+      }
+      if (!cancelled) setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
   }, [pathname, loadProfile]);
 
-  return (
-    <ProfileContext.Provider value={{ profile, loading, sessionResolved, refresh }}>{children}</ProfileContext.Provider>
+  const value = useMemo(
+    () => ({ profile, loading, sessionResolved, refresh }),
+    [profile, loading, sessionResolved, refresh],
   );
+
+  return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;
 }
 
 export function useProfile() {

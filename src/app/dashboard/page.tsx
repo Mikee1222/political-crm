@@ -46,6 +46,7 @@ import { DashboardPageSkeleton } from "@/components/dashboard/dashboard-page-ske
 import { getClientTtlCache, setClientTtlCache } from "@/lib/ttl-cache";
 
 const DASH_CLIENT_TTL_MS = 60_000;
+const DASH_STORAGE_KEY = "dashboard:lastData";
 
 type DashboardData = {
   totalContacts: number;
@@ -325,7 +326,8 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
+    // Refresh clock every minute (HH:mm only — no per-second re-renders).
+    const id = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(id);
   }, []);
 
@@ -344,9 +346,7 @@ export default function DashboardPage() {
         w: unknown;
       };
 
-      const cached = getClientTtlCache<DashBundle>("dashboard:bundle");
-      if (cached) {
-        if (cancelled) return;
+      const applyBundle = (cached: DashBundle, source: string) => {
         setData(parseDashboard(cached.d));
         setBriefing(parseBriefing(cached.b));
         setActs(parseActs(cached.a));
@@ -354,18 +354,31 @@ export default function DashboardPage() {
         setMetricsReady(true);
         setGroupsLoading(false);
         setReady(true);
-        console.log(`[dashboard] client cache HIT first paint ${elapsed()}ms`);
-        return;
+        console.log(`[dashboard] ${source} first paint ${elapsed()}ms`);
+      };
+
+      // Stale-while-revalidate: show memory or sessionStorage cache immediately, then refresh.
+      const memCached = getClientTtlCache<DashBundle>("dashboard:bundle");
+      if (memCached) {
+        if (!cancelled) applyBundle(memCached, "client cache HIT");
+      } else if (typeof sessionStorage !== "undefined") {
+        try {
+          const raw = sessionStorage.getItem(DASH_STORAGE_KEY);
+          if (raw) {
+            const stored = JSON.parse(raw) as DashBundle;
+            if (!cancelled) applyBundle(stored, "sessionStorage HIT");
+          }
+        } catch {
+          /* ignore */
+        }
       }
 
-      // Fast path first: recently viewed / inserts / namedays — show immediately.
+      // Always refetch in background (or as primary load).
       const fastP = fetchJsonWithTimeout<unknown>(
         "/api/dashboard/widgets?scope=fast",
         {},
         CLIENT_FETCH_TIMEOUT_MS,
       );
-
-      // Slow path in parallel (does not block first paint).
       const dashP = fetchJsonWithTimeout<unknown>("/api/dashboard", {}, CLIENT_FETCH_TIMEOUT_MS);
       const briefP = fetchJsonWithTimeout<unknown>("/api/briefing/today", {}, CLIENT_FETCH_TIMEOUT_MS);
       const actP = fetchJsonWithTimeout<unknown>("/api/activity/recent", {}, CLIENT_FETCH_TIMEOUT_MS);
@@ -379,7 +392,7 @@ export default function DashboardPage() {
       if (cancelled) return;
       setWidgets(parseWidgets(wFast));
       setReady(true);
-      console.log(`[dashboard] fast widgets first paint ${elapsed()}ms`);
+      console.log(`[dashboard] fast widgets paint ${elapsed()}ms`);
 
       const [d, b, a, g] = await Promise.all([dashP, briefP, actP, groupsP]);
       if (cancelled) return;
@@ -393,11 +406,13 @@ export default function DashboardPage() {
       setGroupsLoading(false);
 
       const fullWidgets = { ...parseWidgets(wFast), groups };
-      setClientTtlCache(
-        "dashboard:bundle",
-        { d, b, a, w: fullWidgets },
-        DASH_CLIENT_TTL_MS,
-      );
+      const bundle: DashBundle = { d, b, a, w: fullWidgets };
+      setClientTtlCache("dashboard:bundle", bundle, DASH_CLIENT_TTL_MS);
+      try {
+        sessionStorage.setItem(DASH_STORAGE_KEY, JSON.stringify(bundle));
+      } catch {
+        /* ignore quota */
+      }
       console.log(`[dashboard] full load ${elapsed()}ms`);
     })();
     return () => {
@@ -468,7 +483,7 @@ export default function DashboardPage() {
             </p>
           </div>
           <p className="hq-metric-tabular font-mono text-3xl font-bold tabular-nums text-foreground">
-            {formatNowAthens({ hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+            {formatNowAthens({ hour: "2-digit", minute: "2-digit" })}
           </p>
         </div>
       </section>

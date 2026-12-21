@@ -4,6 +4,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -296,6 +297,7 @@ function NavItemRow({
   return (
     <Link
       href={item.href}
+      prefetch
       onClick={() => {
         if (item.href === "/contacts/search") markSearchFreshIntent(CONTACTS_SEARCH_FRESH_KEY);
         if (item.href === "/requests/search") markSearchFreshIntent(REQUESTS_SEARCH_FRESH_KEY);
@@ -461,7 +463,7 @@ type SidebarContentProps = {
   flatRail: boolean;
 };
 
-function SidebarContent({
+const SidebarContent = memo(function SidebarContent({
   pathname,
   profile,
   onNavigate,
@@ -512,7 +514,7 @@ function SidebarContent({
       {pinBottom}
     </div>
   );
-}
+});
 
 export function AppFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -647,14 +649,26 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     if (!sessionResolved || profileLoading || !profile) return;
     if (profile.role === "admin") return;
 
+    try {
+      if (sessionStorage.getItem("access-code-valid") === "true") return;
+    } catch {
+      /* ignore */
+    }
+
     let cancelled = false;
     void fetchWithTimeout("/api/access-code/check")
       .then((r) => r.json())
       .then((data: { granted?: boolean }) => {
         if (cancelled) return;
-        if (!data.granted) {
-          router.push(`/enter-code?next=${encodeURIComponent(pathname)}`);
+        if (data.granted) {
+          try {
+            sessionStorage.setItem("access-code-valid", "true");
+          } catch {
+            /* ignore */
+          }
+          return;
         }
+        router.push(`/enter-code?next=${encodeURIComponent(pathname)}`);
       })
       .catch(() => {
         if (!cancelled) {
@@ -867,16 +881,20 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     if (!can(profile, "requests_view")) {
       return;
     }
-    fetchWithTimeout("/api/requests")
-      .then((res) => res.json())
-      .then((data) => {
-        const rows = Array.isArray(data.requests) ? data.requests : [];
-        const count = rows.filter((r: { status?: string }) => {
-          return normalizeRequestStatus(r.status ?? null) === REQUEST_STATUS_OPEN;
-        }).length;
-        setOpenRequestsCount(count);
-      })
-      .catch(() => setOpenRequestsCount(0));
+    // Non-critical badge — defer so first paint / nav stay snappy.
+    const timer = window.setTimeout(() => {
+      fetchWithTimeout("/api/requests")
+        .then((res) => res.json())
+        .then((data) => {
+          const rows = Array.isArray(data.requests) ? data.requests : [];
+          const count = rows.filter((r: { status?: string }) => {
+            return normalizeRequestStatus(r.status ?? null) === REQUEST_STATUS_OPEN;
+          }).length;
+          setOpenRequestsCount(count);
+        })
+        .catch(() => setOpenRequestsCount(0));
+    }, 2000);
+    return () => window.clearTimeout(timer);
   }, [isCrmLoginPublic, isPortal, profile]);
 
   const pinBottom = (opts: { onNavigate?: () => void; showLabels: boolean }) => (

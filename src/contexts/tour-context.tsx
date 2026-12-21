@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 export type TourId = "welcome" | "contacts_tour" | "requests_tour";
 
@@ -32,11 +32,12 @@ export function TourProvider({ children }: { children: ReactNode }) {
     setActiveTourState(null);
   }, []);
 
-  return (
-    <TourContext.Provider value={{ activeTour, setActiveTour, completeTour }}>
-      {children}
-    </TourContext.Provider>
+  const value = useMemo(
+    () => ({ activeTour, setActiveTour, completeTour }),
+    [activeTour, setActiveTour, completeTour],
   );
+
+  return <TourContext.Provider value={value}>{children}</TourContext.Provider>;
 }
 
 export function useTour() {

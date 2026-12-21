@@ -14,8 +14,10 @@ const csp = [
 ].join("; ");
 
 const nextConfig = {
+  reactStrictMode: false,
   experimental: {
     optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
+    optimizeCss: true,
   },
   typescript: {
     ignoreBuildErrors: false,

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 export type CrmTabEntity = "contact" | "request";
 
@@ -80,11 +80,12 @@ export function ContactTabsProvider({ children }: { children: ReactNode }) {
     [activeTab],
   );
 
-  return (
-    <Ctx.Provider value={{ tabs, activeTab, openTab, openRequestTab, closeTab, setActiveTab }}>
-      {children}
-    </Ctx.Provider>
+  const value = useMemo(
+    () => ({ tabs, activeTab, openTab, openRequestTab, closeTab, setActiveTab }),
+    [tabs, activeTab, openTab, openRequestTab, closeTab],
   );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 export function useContactTabs() {
