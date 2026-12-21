@@ -35,7 +35,7 @@ import {
   searchContactsInGroupsFiltered,
   type GroupFilterResolution,
 } from "@/lib/contact-group-members";
-import { fetchRowsInBatches, SUPABASE_MAX_PAGE_ROWS } from "@/lib/supabase-batch";
+import { fetchRowsInBatches, fetchRowsInBatchesParallel, SUPABASE_MAX_PAGE_ROWS } from "@/lib/supabase-batch";
 
 const COUNT_SELECT =
   "id, first_name, last_name, father_name, phone, phone2, landline, nickname, area, municipality, toponym, gender, call_status, priority, tags, political_stance, birthday, age, electoral_district, predicted_score, is_volunteer, volunteer_area, last_contacted_at, may_not_have_mobile, may_not_have_landline, may_not_have_email";
@@ -45,6 +45,10 @@ const SELECT_LIST =
 
 const SELECT_LIST_BATCH =
   "id, first_name, last_name, phone, phone2, landline, email, area, municipality, toponym, gender, call_status, priority, tags, nickname, contact_code, age, political_stance, group_id, birthday, predicted_score, is_volunteer, volunteer_role, volunteer_area, volunteer_since, language, last_contacted_at, father_name, name_day, is_dead, electoral_district, may_not_have_mobile, may_not_have_landline, may_not_have_email, created_at";
+
+/** Minimal columns for print JSON — keeps payload and PostgREST transfer light. */
+export const SELECT_PRINT =
+  "id, last_name, first_name, father_name, phone, municipality, political_stance";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type QueryBuilder = any;
@@ -819,5 +823,111 @@ export async function queryContactsListRows(
     total,
     plan,
     subPath: "sql-paginated",
+  };
+}
+
+function toPrintContactRow(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    last_name: row.last_name ?? null,
+    first_name: row.first_name ?? null,
+    father_name: row.father_name ?? null,
+    phone: row.phone ?? null,
+    municipality: row.municipality ?? null,
+    political_stance: row.political_stance ?? null,
+  };
+}
+
+/**
+ * Lean print/export path: same filter plan as the list API, but only print columns
+ * and parallel range pages on the default SQL path (skips heavy SELECT_LIST).
+ */
+export async function queryContactsPrintRows(
+  supabase: SupabaseClient,
+  f: ContactListFilters,
+  opts: { partialLocation?: boolean; limit?: number } = {},
+): Promise<ContactsListRowsResult> {
+  const partialLocation = opts.partialLocation ?? false;
+  const limit = Math.min(
+    CONTACTS_EXPORT_LIMIT,
+    Math.max(1, opts.limit ?? CONTACTS_EXPORT_LIMIT),
+  );
+
+  // Advanced RPC already pages; reuse and trim columns.
+  if (canUseAdvancedSearchRpc(f, { partialLocation })) {
+    const result = await queryContactsListRows(supabase, f, { partialLocation, limit });
+    return {
+      ...result,
+      contacts: result.contacts.map(toPrintContactRow),
+    };
+  }
+
+  const deferGroupMembership = await shouldDeferNameGroupMembership(supabase, f);
+  const filterResolution = await resolveContactListFilterIds(supabase, f, {
+    deferLargeGroupMembership: deferGroupMembership,
+  });
+  const plan = buildContactQueryPlan(f, filterResolution, { partialLocation });
+  const sqlGroupResolution = groupResolutionForSqlBuilder(filterResolution);
+
+  if (plan.path === "empty") {
+    return { contacts: [], total: 0, plan };
+  }
+
+  // Only the default SQL path gets the lean parallel fetch; everything else reuses the shared pipeline.
+  if (plan.path !== "sql-paginated") {
+    const result = await queryContactsListRows(supabase, f, { partialLocation, limit });
+    return {
+      ...result,
+      contacts: result.contacts.map(toPrintContactRow),
+    };
+  }
+
+  if (
+    f.exclude_group_ids.length > 0 &&
+    excludeContactIdsNeedInMemoryFilter(filterResolution.excludeContactIds)
+  ) {
+    const result = await queryContactsListRows(supabase, f, { partialLocation, limit });
+    return {
+      ...result,
+      contacts: result.contacts.map(toPrintContactRow),
+    };
+  }
+
+  // Fast SQL print path: head count → parallel ranges with lean select.
+  let countQuery: QueryBuilder = supabase
+    .from("contacts")
+    .select("id", { count: "exact", head: true });
+  countQuery = applyApiContactFilters(countQuery, f, sqlGroupResolution, partialLocation);
+  const { count, error: countErr } = await countQuery;
+  if (countErr) throw countErr;
+  const knownTotal = Math.min(count ?? 0, limit);
+
+  const { rows: batched, error: batchErr } = await fetchRowsInBatchesParallel<Record<string, unknown>>(
+    (from, to) => {
+      let query: QueryBuilder = supabase
+        .from("contacts")
+        .select(SELECT_PRINT)
+        .order("last_name", { ascending: true })
+        .order("first_name", { ascending: true })
+        .order("id", { ascending: true });
+      query = applyApiContactFilters(query, f, sqlGroupResolution, partialLocation);
+      return query.range(from, to);
+    },
+    {
+      knownTotal: knownTotal > 0 ? knownTotal : undefined,
+      concurrency: 5,
+      maxRows: limit,
+    },
+  );
+  if (batchErr) throw new Error(batchErr);
+
+  const rows = refineRowsWithColumnFilters(batched, f, filterResolution, partialLocation);
+  const total = knownTotal > 0 ? knownTotal : rows.length;
+  const contacts = rows.slice(0, limit).map(toPrintContactRow);
+  return {
+    contacts,
+    total,
+    plan,
+    subPath: "sql-paginated-print",
   };
 }

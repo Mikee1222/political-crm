@@ -7,16 +7,20 @@ import { callStatusLabel } from "@/lib/luxury-styles";
 import {
   CONTACTS_EXPORT_LIMIT,
   queryContactsListRows,
+  queryContactsPrintRows,
+  SELECT_PRINT,
 } from "@/lib/contacts-list-api";
 import {
   enrichContactsWithGroupCountsAndNames,
   fetchContactsByIncludeIdBatches,
+  fetchGroupNamesByContactId,
   MAX_ID_IN_CLAUSE,
 } from "@/lib/contact-group-members";
 import { normalizeContactListFiltersForNameRpc } from "@/lib/alexandra-contact-search";
 import * as XLSX from "xlsx";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 120;
 
 const SELECT_EXPORT =
   "id, contact_code, first_name, last_name, nickname, father_name, mother_name, phone, phone2, landline, email, municipality, area, toponym, electoral_district, political_stance, call_status, priority, group_id, tags, notes, created_at";
@@ -252,6 +256,120 @@ export async function GET(request: NextRequest) {
       }),
     );
 
+    const athensYmd = todayYmdAthens();
+
+    // ── Lean JSON print path (no hydrate, no group counts) ─────────────────
+    if (format === "json") {
+      const t0 = Date.now();
+      let printRows: ExportContactRow[] = [];
+      let planPath: string | undefined;
+      let planReason: string | undefined;
+
+      try {
+        if (idsParam?.trim()) {
+          const ids = idsParam
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean);
+          if (ids.length) {
+            const tQuery = Date.now();
+            printRows = (await fetchContactsByIncludeIdBatches(
+              supabase,
+              ids,
+              SELECT_PRINT,
+              (q) => q,
+            )) as ExportContactRow[];
+            console.info("[api/contacts/export print timings]", {
+              stage: "query",
+              ms: Date.now() - tQuery,
+              returned: printRows.length,
+              plan: "selected-ids",
+            });
+            planPath = "selected-ids";
+          }
+        } else if (filtered) {
+          const tQuery = Date.now();
+          const result = await queryContactsPrintRows(supabase, f, {
+            partialLocation,
+            limit: CONTACTS_EXPORT_LIMIT,
+          });
+          planPath = result.subPath ?? result.plan.path;
+          planReason = result.plan.reason;
+          printRows = result.contacts as ExportContactRow[];
+          console.info("[api/contacts/export print timings]", {
+            stage: "query",
+            ms: Date.now() - tQuery,
+            path: result.plan.path,
+            subPath: result.subPath,
+            reason: result.plan.reason,
+            total: result.total,
+            returned: printRows.length,
+          });
+        } else {
+          return jsonUtf8Error("Η εξαγωγή απαιτεί ενεργά φίλτρα ή επιλεγμένες επαφές.", 403);
+        }
+      } catch (err) {
+        logSupabaseError(err, `queryContactsPrintRows:${planPath ?? "unknown"}`);
+        const msg =
+          err && typeof err === "object" && "message" in err && typeof (err as { message: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : "Σφάλμα ερωτήματος Supabase";
+        return jsonUtf8Error(msg, 400);
+      }
+
+      let namesMap: Map<string, string[]>;
+      try {
+        const tGroups = Date.now();
+        namesMap = await fetchGroupNamesByContactId(
+          supabase,
+          printRows.map((r) => r.id),
+          { concurrency: 5 },
+        );
+        console.info("[api/contacts/export print timings]", {
+          stage: "groups",
+          ms: Date.now() - tGroups,
+          contacts: printRows.length,
+        });
+      } catch (err) {
+        logSupabaseError(err, "fetchGroupNamesByContactId");
+        const msg =
+          err && typeof err === "object" && "message" in err && typeof (err as { message: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : "Σφάλμα ονομάτων ομάδων";
+        return jsonUtf8Error(msg, 400);
+      }
+
+      console.info("[api/contacts/export print timings]", {
+        stage: "total",
+        ms: Date.now() - t0,
+        planPath,
+        planReason,
+        rowCount: printRows.length,
+      });
+
+      return new Response(
+        JSON.stringify({
+          contacts: printRows.map((r) => ({
+            id: r.id,
+            first_name: r.first_name,
+            last_name: r.last_name,
+            father_name: r.father_name,
+            phone: r.phone,
+            municipality: r.municipality,
+            groups: namesMap.get(r.id) ?? [],
+            political_stance: r.political_stance,
+          })),
+        }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+          },
+        },
+      );
+    }
+
+    // ── Full XLSX export path ──────────────────────────────────────────────
     let rawRows: ExportContactRow[] = [];
     let planPath: string | undefined;
     let planReason: string | undefined;
@@ -352,31 +470,6 @@ export async function GET(request: NextRequest) {
       "Σημειώσεις",
       "Ημ/νία δημιουργίας",
     ];
-
-    const athensYmd = todayYmdAthens();
-
-    if (format === "json") {
-      return new Response(
-        JSON.stringify({
-          contacts: enriched.map((r) => ({
-            id: r.id,
-            first_name: r.first_name,
-            last_name: r.last_name,
-            father_name: r.father_name,
-            phone: r.phone,
-            municipality: r.municipality,
-            groups: r.group_names ?? [],
-            political_stance: r.political_stance,
-          })),
-        }),
-        {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json; charset=utf-8",
-          },
-        },
-      );
-    }
 
     const rows = enriched.map((r) =>
       [

@@ -49,10 +49,6 @@ import {
   saveSearchSessionState,
   SEARCH_FRESH_EVENT,
 } from "@/lib/search-session-state";
-import {
-  extractRequestListIds,
-  fetchAllSearchResultIds,
-} from "@/lib/search-nav-ids";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
@@ -100,7 +96,6 @@ function RequestSearchPageInner() {
   const restoredFingerprintRef = useRef<string | null>(null);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
   const mobileFiltersPanelRef = useRef<RequestSearchFiltersPanelHandle | null>(null);
-  const navIdsAbortRef = useRef<AbortController | null>(null);
   const stateSnapshotRef = useRef({
     hasSearched: false,
     appliedFilters: null as RequestListFilters | null,
@@ -114,7 +109,7 @@ function RequestSearchPageInner() {
   }, []);
 
   const persistRequestsNavFromResults = useCallback(
-    (list: RequestSearchResult[], totalCount: number, filters: RequestListFilters, pageNum: number) => {
+    (list: RequestSearchResult[], totalCount: number) => {
       const pageIds = list.map((r) => r.id);
       const labels: Record<string, string> = {};
       for (const row of list) {
@@ -134,40 +129,11 @@ function RequestSearchPageInner() {
         return;
       }
 
-      saveRequestsSearchNav(pageIds, { labels, total: totalCount });
-
-      navIdsAbortRef.current?.abort();
-      if (totalCount <= pageIds.length && pageNum === 1) return;
-
-      const ac = new AbortController();
-      navIdsAbortRef.current = ac;
-      const filtersSnapshot = { ...filters };
-      void (async () => {
-        const allIds = await fetchAllSearchResultIds({
-          apiPath: "/api/requests",
-          pageSize: PAGE_SIZE,
-          total: totalCount,
-          seedIds: pageIds,
-          seedPage: pageNum,
-          signal: ac.signal,
-          buildParams: (p, pageSize) => {
-            const params = requestFiltersToSearchParams({
-              ...filtersSnapshot,
-              page: String(p),
-            });
-            params.set("page_size", String(pageSize));
-            params.set("skip_counts", "1");
-            return params;
-          },
-          extractIds: extractRequestListIds,
-        });
-        if (ac.signal.aborted || !allIds.length) return;
-        const prev = loadRequestsSearchNav();
-        saveRequestsSearchNav(allIds, {
-          labels: { ...(prev?.labels ?? {}), ...labels },
-          total: totalCount,
-        });
-      })();
+      // Current page only — no background pagination of /api/requests.
+      saveRequestsSearchNav(pageIds, {
+        labels: { ...(existing?.labels ?? {}), ...labels },
+        total: totalCount,
+      });
     },
     [],
   );
@@ -233,7 +199,6 @@ function RequestSearchPageInner() {
     if (consumeSearchFreshIntent(REQUESTS_SEARCH_FRESH_KEY)) {
       clearSearchSessionState(REQUESTS_SEARCH_STATE_KEY);
       clearRequestsSearchNav();
-      navIdsAbortRef.current?.abort();
       return;
     }
 
@@ -258,7 +223,7 @@ function RequestSearchPageInner() {
       filters: f,
       page: pageNum,
     });
-    persistRequestsNavFromResults(cached.results, cached.total, f, pageNum);
+    persistRequestsNavFromResults(cached.results, cached.total);
 
     if (!urlRan) {
       const params =
@@ -278,7 +243,6 @@ function RequestSearchPageInner() {
       consumeSearchFreshIntent(REQUESTS_SEARCH_FRESH_KEY);
       clearSearchSessionState(REQUESTS_SEARCH_STATE_KEY);
       clearRequestsSearchNav();
-      navIdsAbortRef.current?.abort();
       restoredFingerprintRef.current = null;
       setRestoredFromCache(false);
       const d = getDefaultRequestFilters();
@@ -298,13 +262,18 @@ function RequestSearchPageInner() {
     const sp = new URLSearchParams(searchParams.toString());
     const ran = sp.get("ran") === "1";
     const f = searchParamsToRequestFilters(sp, getDefaultRequestFilters());
+    const nextPage = Math.max(1, parseInt(f.page || "1", 10) || 1);
     setDraftFilters(f);
-    if (ran) {
-      setAppliedFilters(f);
-      setHasSearched(true);
-      setPage(Math.max(1, parseInt(f.page || "1", 10) || 1));
-    }
-  }, [searchParams]);
+    if (!ran) return;
+    setHasSearched(true);
+    setPage(nextPage);
+    setAppliedFilters((prev) => {
+      if (prev && requestSearchFingerprint(prev, nextPage) === requestSearchFingerprint(f, nextPage)) {
+        return prev;
+      }
+      return f;
+    });
+  }, [searchParams, requestSearchFingerprint]);
 
   useEffect(() => {
     if (skipUrlSyncOnceRef.current) {
@@ -339,7 +308,7 @@ function RequestSearchPageInner() {
       setRequests(list);
       setTotal(totalCount);
       setRestoredFromCache(false);
-      persistRequestsNavFromResults(list, totalCount, f, pageNum);
+      persistRequestsNavFromResults(list, totalCount);
     } catch {
       if (seq !== loadSeqRef.current) return;
       setRequests([]);
@@ -374,7 +343,6 @@ function RequestSearchPageInner() {
     (f: RequestListFilters) => {
       clearSearchSessionState(REQUESTS_SEARCH_STATE_KEY);
       clearRequestsSearchNav();
-      navIdsAbortRef.current?.abort();
       restoredFingerprintRef.current = null;
       setRestoredFromCache(false);
       setMobileFiltersOpen(false);
@@ -589,7 +557,7 @@ function RequestSearchPageInner() {
                                 total: existing.total ?? total,
                               });
                             } else if (appliedFilters) {
-                              persistRequestsNavFromResults(requests, total, appliedFilters, page);
+                              persistRequestsNavFromResults(requests, total);
                             } else {
                               saveRequestsSearchNav(
                                 requests.map((row) => row.id),

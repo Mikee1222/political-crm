@@ -56,16 +56,13 @@ import {
   saveSearchSessionState,
   SEARCH_FRESH_EVENT,
 } from "@/lib/search-session-state";
-import {
-  extractContactListIds,
-  fetchAllSearchResultIds,
-} from "@/lib/search-nav-ids";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
 const FILTERS_WIDTH = 320;
 const STORAGE_FILTERS_OPEN = "crm-contact-search-filters-open";
-const PRINT_FETCH_TIMEOUT_MS = 60_000;
+const PRINT_FETCH_TIMEOUT_MS = 120_000;
+const PRINT_ROW_CHUNK = 500;
 const PRINT_HEADERS = ["Επώνυμο", "Όνομα", "Πατρώνυμο", "Τηλέφωνο", "Δήμος", "Ομάδες", "Πολιτική στάση"] as const;
 
 type PrintableContactRow = {
@@ -140,7 +137,6 @@ function ContactSearchPageInner() {
   const restoredFingerprintRef = useRef<string | null>(null);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
   const mobileFiltersPanelRef = useRef<ContactSearchFiltersPanelHandle | null>(null);
-  const navIdsAbortRef = useRef<AbortController | null>(null);
   const stateSnapshotRef = useRef({
     hasSearched: false,
     appliedFilters: null as ContactListFilters | null,
@@ -150,7 +146,7 @@ function ContactSearchPageInner() {
   });
 
   const persistContactsNavFromResults = useCallback(
-    (list: ContactSearchResult[], totalCount: number, filters: ContactListFilters, pageNum: number) => {
+    (list: ContactSearchResult[], totalCount: number) => {
       const pageIds = list.map((c) => c.id);
       const labels: Record<string, string> = {};
       for (const c of list) {
@@ -170,40 +166,12 @@ function ContactSearchPageInner() {
         return;
       }
 
-      saveContactsSearchNav(pageIds, { labels, total: totalCount });
-
-      navIdsAbortRef.current?.abort();
-      if (totalCount <= pageIds.length && pageNum === 1) return;
-
-      const ac = new AbortController();
-      navIdsAbortRef.current = ac;
-      const filtersSnapshot = cloneContactListFilters(filters);
-      void (async () => {
-        const allIds = await fetchAllSearchResultIds({
-          apiPath: "/api/contacts",
-          pageSize: PAGE_SIZE,
-          total: totalCount,
-          seedIds: pageIds,
-          seedPage: pageNum,
-          signal: ac.signal,
-          buildParams: (p, pageSize) => {
-            const params = contactFiltersToSearchParams({
-              ...cloneContactListFilters(filtersSnapshot),
-              page: String(p),
-            });
-            params.set("page_size", String(pageSize));
-            params.set("partial_location", "1");
-            return params;
-          },
-          extractIds: extractContactListIds,
-        });
-        if (ac.signal.aborted || !allIds.length) return;
-        const prev = loadContactsSearchNav();
-        saveContactsSearchNav(allIds, {
-          labels: { ...(prev?.labels ?? {}), ...labels },
-          total: totalCount,
-        });
-      })();
+      // Current page only — no background pagination of /api/contacts (was causing
+      // dozens of sequential list requests after every search/page change).
+      saveContactsSearchNav(pageIds, {
+        labels: { ...(existing?.labels ?? {}), ...labels },
+        total: totalCount,
+      });
     },
     [],
   );
@@ -322,7 +290,6 @@ function ContactSearchPageInner() {
     if (consumeSearchFreshIntent(CONTACTS_SEARCH_FRESH_KEY)) {
       clearSearchSessionState(CONTACTS_SEARCH_STATE_KEY);
       clearContactsSearchNav();
-      navIdsAbortRef.current?.abort();
       return;
     }
 
@@ -347,7 +314,7 @@ function ContactSearchPageInner() {
       filters: f,
       page: pageNum,
     });
-    persistContactsNavFromResults(cached.results, cached.total, f, pageNum);
+    persistContactsNavFromResults(cached.results, cached.total);
 
     if (!urlRan) {
       const params =
@@ -389,13 +356,20 @@ function ContactSearchPageInner() {
     const sp = new URLSearchParams(searchParams.toString());
     const ran = sp.get("ran") === "1";
     const f = cloneContactListFilters(searchParamsToFilters(sp, getDefaultContactFilters()));
+    const nextPage = Math.max(1, parseInt(f.page || "1", 10) || 1);
     setDraftFilters(f);
-    if (ran) {
-      setAppliedFilters(f);
-      setHasSearched(true);
-      setPage(Math.max(1, parseInt(f.page || "1", 10) || 1));
-    }
-  }, [searchParams]);
+    if (!ran) return;
+    setHasSearched(true);
+    setPage(nextPage);
+    // Only replace appliedFilters when the fingerprint changes — new object identity
+    // every URL sync would re-fire loadResults and look like polling.
+    setAppliedFilters((prev) => {
+      if (prev && contactSearchFingerprint(prev, nextPage) === contactSearchFingerprint(f, nextPage)) {
+        return prev;
+      }
+      return f;
+    });
+  }, [searchParams, contactSearchFingerprint]);
 
   useEffect(() => {
     if (skipUrlSyncOnceRef.current) {
@@ -454,7 +428,7 @@ function ContactSearchPageInner() {
       setContacts(list);
       setTotal(totalCount);
       setRestoredFromCache(false);
-      persistContactsNavFromResults(list, totalCount, f, pageNum);
+      persistContactsNavFromResults(list, totalCount);
     } catch {
       if (seq !== loadSeqRef.current) return;
       setContacts([]);
@@ -623,7 +597,7 @@ function ContactSearchPageInner() {
           total: existing.total ?? total,
         });
       } else if (appliedFilters) {
-        persistContactsNavFromResults(contacts, total, appliedFilters, page);
+        persistContactsNavFromResults(contacts, total);
       } else {
         saveContactsSearchNav(
           contacts.map((c) => c.id),
@@ -640,7 +614,6 @@ function ContactSearchPageInner() {
       total,
       appliedFilters,
       persistContactsNavFromResults,
-      page,
     ],
   );
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -689,6 +662,9 @@ function ContactSearchPageInner() {
       return;
     }
 
+    const expectedCount = total > 0 ? total : 0;
+    const expectedLabel = expectedCount > 0 ? expectedCount.toLocaleString("el-GR") : "…";
+
     const writePrintDocument = (html: string) => {
       try {
         printWindow.document.open();
@@ -711,11 +687,31 @@ function ContactSearchPageInner() {
   <title>Εκτύπωση</title>
   <style>
     body { font-family: Arial, sans-serif; margin: 0; padding: 40px 24px; color: #111827; background: #fff; text-align: center; }
-    p { font-size: 16px; }
+    p { font-size: 16px; margin: 8px 0; }
+    .spinner {
+      width: 36px; height: 36px; margin: 0 auto 16px;
+      border: 3px solid #e5e7eb; border-top-color: #1e3a5f; border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .seconds { font-size: 13px; color: #6b7280; }
   </style>
 </head>
 <body>
-  <p>Φόρτωση αποτελεσμάτων για εκτύπωση...</p>
+  <div class="spinner" aria-hidden="true"></div>
+  <p id="status">Προετοιμασία εκτύπωσης για ${escapeHtml(expectedLabel)} επαφές…</p>
+  <p class="seconds" id="elapsed">0 δευτ.</p>
+  <script>
+    (function () {
+      var start = Date.now();
+      var el = document.getElementById("elapsed");
+      setInterval(function () {
+        if (!el) return;
+        var s = Math.floor((Date.now() - start) / 1000);
+        el.textContent = s + " δευτ.";
+      }, 250);
+    })();
+  </script>
 </body>
 </html>`);
 
@@ -745,22 +741,30 @@ function ContactSearchPageInner() {
       }).format(new Date());
       const title = `Αποτελέσματα Αναζήτησης Επαφών — ${printDate}`;
       const filterSummary = chips.length > 0 ? chips.map((chip) => chip.label).join(" | ") : "Χωρίς φίλτρα";
-      const tableRows = printRows
-        .map((row) => {
-          const cells = [
-            row.last_name || "",
-            row.first_name || "",
-            row.father_name || "",
-            row.phone || "",
-            row.municipality || "",
-            row.groups.join(", "),
-            row.political_stance || "",
-          ];
-          return `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`;
-        })
-        .join("");
+      const countLabel = printRows.length.toLocaleString("el-GR");
 
-      const html = `<!doctype html>
+      const rowHtmlChunks: string[] = [];
+      for (let i = 0; i < printRows.length; i += PRINT_ROW_CHUNK) {
+        const slice = printRows.slice(i, i + PRINT_ROW_CHUNK);
+        rowHtmlChunks.push(
+          slice
+            .map((row) => {
+              const cells = [
+                row.last_name || "",
+                row.first_name || "",
+                row.father_name || "",
+                row.phone || "",
+                row.municipality || "",
+                (row.groups ?? []).join(", "),
+                row.political_stance || "",
+              ];
+              return `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`;
+            })
+            .join(""),
+        );
+      }
+
+      const shell = `<!doctype html>
 <html lang="el">
 <head>
   <meta charset="utf-8" />
@@ -772,6 +776,13 @@ function ContactSearchPageInner() {
     h1 { margin: 0 0 8px; font-size: 20px; }
     .print-meta { margin: 0 0 12px; font-size: 12px; color: #374151; }
     .print-count { margin: 0 0 12px; font-size: 12px; color: #374151; }
+    .print-actions { margin: 0 0 16px; display: flex; gap: 8px; }
+    .print-actions button {
+      font-family: Arial, sans-serif; font-size: 14px; padding: 8px 16px;
+      border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb; cursor: pointer;
+    }
+    .print-actions button.primary { background: #1e3a5f; color: #fff; border-color: #1e3a5f; }
+    .build-status { margin: 0 0 12px; font-size: 13px; color: #6b7280; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; vertical-align: top; font-size: 12px; word-break: break-word; }
     thead { display: table-header-group; }
@@ -780,35 +791,73 @@ function ContactSearchPageInner() {
     @media print {
       html, body { margin: 0; padding: 0; }
       .print-root { padding: 0; }
+      .print-actions, .build-status { display: none !important; }
       @page { size: A4 landscape; margin: 10mm; }
     }
   </style>
 </head>
 <body>
   <div class="print-root">
+    <div class="print-actions">
+      <button type="button" class="primary" id="btn-print">Εκτύπωση</button>
+      <button type="button" id="btn-close">Κλείσιμο</button>
+    </div>
+    <p class="build-status" id="build-status">Προετοιμασία πίνακα…</p>
     <h1>${escapeHtml(title)}</h1>
     <p class="print-meta">${escapeHtml(filterSummary)}</p>
-    <p class="print-count">${escapeHtml(`Σύνολο αποτελεσμάτων: ${printRows.length.toLocaleString("el-GR")}`)}</p>
+    <p class="print-count">${escapeHtml(`Σύνολο αποτελεσμάτων: ${countLabel}`)}</p>
     <table>
       <thead>
         <tr>${PRINT_HEADERS.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr>
       </thead>
-      <tbody>
-        ${tableRows || '<tr><td colspan="7">Δεν βρέθηκαν επαφές.</td></tr>'}
-      </tbody>
+      <tbody id="print-tbody"></tbody>
     </table>
   </div>
   <script>
-    window.onload = function () {
-      window.print();
-    };
-    window.addEventListener("afterprint", function () {
-      window.close();
-    });
+    (function () {
+      var chunks = ${JSON.stringify(rowHtmlChunks)};
+      var tbody = document.getElementById("print-tbody");
+      var statusEl = document.getElementById("build-status");
+      var btnPrint = document.getElementById("btn-print");
+      var btnClose = document.getElementById("btn-close");
+      if (btnPrint) btnPrint.addEventListener("click", function () { window.print(); });
+      if (btnClose) btnClose.addEventListener("click", function () { window.close(); });
+      window.addEventListener("afterprint", function () { window.close(); });
+
+      if (!chunks.length) {
+        if (tbody) tbody.innerHTML = '<tr><td colspan="7">Δεν βρέθηκαν επαφές.</td></tr>';
+        if (statusEl) statusEl.style.display = "none";
+        setTimeout(function () { window.print(); }, 300);
+        return;
+      }
+
+      var i = 0;
+      function nextChunk() {
+        if (!tbody) return;
+        if (i >= chunks.length) {
+          if (statusEl) statusEl.style.display = "none";
+          setTimeout(function () { window.print(); }, 300);
+          return;
+        }
+        var tmp = document.createElement("tbody");
+        tmp.innerHTML = chunks[i];
+        while (tmp.firstChild) tbody.appendChild(tmp.firstChild);
+        i += 1;
+        if (statusEl) {
+          statusEl.textContent = "Προετοιμασία πίνακα… " + Math.min(100, Math.round((i / chunks.length) * 100)) + "%";
+        }
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(function () { setTimeout(nextChunk, 0); });
+        } else {
+          setTimeout(nextChunk, 0);
+        }
+      }
+      nextChunk();
+    })();
   </script>
 </body>
 </html>`;
-      writePrintDocument(html);
+      writePrintDocument(shell);
     } catch {
       const message = "Αποτυχία εκτύπωσης.";
       showToast(message, "error");
@@ -822,7 +871,7 @@ function ContactSearchPageInner() {
     } finally {
       setPrinting(false);
     }
-  }, [buildExportParams, chips, showToast]);
+  }, [buildExportParams, chips, showToast, total]);
 
   const [filtersToSave, setFiltersToSave] = useState<ContactListFilters | null>(null);
 

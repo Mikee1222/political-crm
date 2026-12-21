@@ -987,31 +987,45 @@ export async function enrichContactsWithGroupCountsAndNames<
 export async function fetchGroupNamesByContactId(
   supabase: SupabaseClient,
   contactIds: string[],
+  opts: { concurrency?: number } = {},
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   const unique = uniqueIds(contactIds);
   if (!unique.length) return out;
 
-  // Chunk IDs — PostgREST URL length fails on large unbatched `.in()` lists (export).
+  const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += MAX_ID_IN_CLAUSE) {
-    const chunk = unique.slice(i, i + MAX_ID_IN_CLAUSE);
-    const { data, error } = await supabase
-      .from("contact_group_members")
-      .select("contact_id, contact_groups!contact_group_members_group_id_fkey ( name )")
-      .in("contact_id", chunk);
-    if (error) throw error;
+    chunks.push(unique.slice(i, i + MAX_ID_IN_CLAUSE));
+  }
 
-    for (const row of data ?? []) {
-      const r = row as {
-        contact_id: string;
-        contact_groups?: { name: string } | { name: string }[] | null;
-      };
-      const g = Array.isArray(r.contact_groups) ? r.contact_groups[0] : r.contact_groups;
-      const name = g?.name?.trim();
-      if (!name) continue;
-      const list = out.get(r.contact_id) ?? [];
-      list.push(name);
-      out.set(r.contact_id, list);
+  const concurrency = Math.max(1, Math.min(8, opts.concurrency ?? 5));
+
+  for (let start = 0; start < chunks.length; start += concurrency) {
+    const batch = chunks.slice(start, start + concurrency);
+    const settled = await Promise.all(
+      batch.map(async (chunk) => {
+        const { data, error } = await supabase
+          .from("contact_group_members")
+          .select("contact_id, contact_groups!contact_group_members_group_id_fkey ( name )")
+          .in("contact_id", chunk);
+        if (error) throw error;
+        return data ?? [];
+      }),
+    );
+
+    for (const data of settled) {
+      for (const row of data) {
+        const r = row as {
+          contact_id: string;
+          contact_groups?: { name: string } | { name: string }[] | null;
+        };
+        const g = Array.isArray(r.contact_groups) ? r.contact_groups[0] : r.contact_groups;
+        const name = g?.name?.trim();
+        if (!name) continue;
+        const list = out.get(r.contact_id) ?? [];
+        list.push(name);
+        out.set(r.contact_id, list);
+      }
     }
   }
 
