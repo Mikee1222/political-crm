@@ -84,7 +84,7 @@ export function createDefaultPrintOptions(entity: PrintEntityType): PrintOptions
     gridLines: "horizontal",
     singleLine: true,
     fontFamily: "arial",
-    fontSizePx: 9,
+    fontSizePx: 10,
     boldLastName: true,
     boldHeader: true,
     pageSize: "A4",

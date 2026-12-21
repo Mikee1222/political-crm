@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ChevronDown,
@@ -9,10 +9,12 @@ import {
   Printer,
   RotateCcw,
   Save,
+  Wand2,
   X,
 } from "lucide-react";
 import { CenteredModal } from "@/components/ui/centered-modal";
 import { buildPreviewTableHtml } from "@/lib/print/build-print-html";
+import { autoFixPrintOverflow } from "@/lib/print/column-widths";
 import { apiFieldsFromColumns, columnsForEntity } from "@/lib/print/columns";
 import { executePrint } from "@/lib/print/execute-print";
 import {
@@ -110,6 +112,8 @@ export function PrintOptionsDialog({
   const [busy, setBusy] = useState(false);
   const [saveName, setSaveName] = useState("");
   const [dragId, setDragId] = useState<PrintColumnId | null>(null);
+  const [previewScale, setPreviewScale] = useState(1);
+  const previewFrameRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -196,10 +200,24 @@ export function PrintOptionsDialog({
     [estimateCount, options],
   );
 
-  const previewHtml = useMemo(
+  const preview = useMemo(
     () => buildPreviewTableHtml(sampleRows, options, columnDefs, 10),
     [sampleRows, options, columnDefs],
   );
+
+  useEffect(() => {
+    const el = previewFrameRef.current;
+    if (!el) return;
+    const update = () => {
+      const avail = Math.max(80, el.clientWidth - 12);
+      const sheetPx = (preview.sheetWidthMm / 25.4) * 96;
+      setPreviewScale(sheetPx > 0 ? Math.min(1, avail / sheetPx) : 1);
+    };
+    update();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [preview.sheetWidthMm, preview.html, previewOpen]);
 
   const presets = useMemo(() => {
     const builtin = builtinPresetsFor(entityType);
@@ -234,6 +252,10 @@ export function PrintOptionsDialog({
 
   const handleReset = () => {
     setOptions(createDefaultPrintOptions(entityType));
+  };
+
+  const handleAutoFixOverflow = () => {
+    setOptions((prev) => autoFixPrintOverflow(prev, columnDefs));
   };
 
   const handleSavePreset = () => {
@@ -733,6 +755,26 @@ export function PrintOptionsDialog({
           · Εκτιμώμενες σελίδες:{" "}
           <strong className="text-[var(--text-primary)]">~{estimate.estimatedPages}</strong>
         </p>
+        {preview.overflows ? (
+          <div className="mt-2 space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
+            <p className="flex items-start gap-2 text-xs text-amber-700 [data-theme='dark']:text-amber-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              Οι στήλες δεν χωράνε. Δοκιμάστε Οριζόντια σελίδα, λιγότερες στήλες ή μικρότερα
+              γράμματα.
+            </p>
+            <button
+              type="button"
+              className={cn(
+                lux.btnSecondary,
+                "!h-11 !min-h-[44px] w-full gap-1.5 !px-3 text-xs font-semibold",
+              )}
+              onClick={handleAutoFixOverflow}
+            >
+              <Wand2 className="h-4 w-4" />
+              Διόρθωσέ το αυτόματα
+            </button>
+          </div>
+        ) : null}
         {estimate.warnHeavy ? (
           <p className="mt-2 flex items-start gap-2 text-xs text-amber-600 [data-theme='dark']:text-amber-300">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -745,10 +787,10 @@ export function PrintOptionsDialog({
   );
 
   const previewPanel = (
-    <div className="flex h-full min-h-0 flex-col rounded-xl border border-[var(--border)] bg-white text-black shadow-inner">
+    <div className="flex h-full min-h-0 flex-col rounded-xl border border-[var(--border)] bg-slate-100 text-black shadow-inner">
       <button
         type="button"
-        className="flex min-h-[44px] items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 lg:cursor-default"
+        className="flex min-h-[44px] items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 lg:cursor-default"
         onClick={() => setPreviewOpen((v) => !v)}
       >
         Προεπισκόπηση 1ης σελίδας
@@ -757,12 +799,28 @@ export function PrintOptionsDialog({
         </span>
       </button>
       <div
+        ref={previewFrameRef}
         className={cn(
-          "min-h-0 flex-1 overflow-auto p-3",
+          "min-h-0 flex-1 overflow-hidden p-3",
           !previewOpen && "hidden lg:block",
         )}
-        dangerouslySetInnerHTML={{ __html: previewHtml }}
-      />
+      >
+        <div
+          style={{
+            height: `calc(${preview.sheetHeightMm}mm * ${previewScale})`,
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              transform: `scale(${previewScale})`,
+              transformOrigin: "top left",
+              width: `${preview.sheetWidthMm}mm`,
+            }}
+            dangerouslySetInnerHTML={{ __html: preview.html }}
+          />
+        </div>
+      </div>
     </div>
   );
 

@@ -1,3 +1,4 @@
+import { colgroupHtml, computeColumnWidths, pageContentWidthPx } from "@/lib/print/column-widths";
 import {
   DENSITY_ROW_PAD,
   FONT_CSS,
@@ -20,10 +21,10 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function buildCss(options: PrintOptions): string {
-  const font = FONT_CSS[options.fontFamily];
-  const margin = MARGIN_CSS[options.margins];
-  const pad = DENSITY_ROW_PAD[options.density];
+/** Shared table cell CSS for print document and preview. */
+export function buildTableCellCss(options: PrintOptions): string {
+  const densityPad = DENSITY_ROW_PAD[options.density];
+  const vPad = densityPad.split(" ")[0] ?? "2px";
   const fs = options.fontSizePx;
   const border =
     options.gridLines === "full"
@@ -33,13 +34,90 @@ function buildCss(options: PrintOptions): string {
         : "none";
   const borderBottom =
     options.gridLines === "none" ? "none" : "1px solid #d4d4d4";
-  const whiteSpace = options.singleLine ? "nowrap" : "normal";
-  const overflow = options.singleLine ? "hidden" : "visible";
-  const textOverflow = options.singleLine ? "ellipsis" : "clip";
   const headerWeight = options.boldHeader ? 700 : 600;
   const zebra = options.zebra
-    ? "tbody tr:nth-child(even of .data-row) td, tbody tr.data-row:nth-child(even) td { background: #f5f5f5; }"
+    ? "tbody tr.data-row:nth-child(even) td { background: #f5f5f5; }"
     : "";
+
+  const cellBase = options.singleLine
+    ? `white-space: nowrap; overflow: hidden; text-overflow: ellipsis;`
+    : `white-space: normal; overflow-wrap: anywhere; word-break: break-word; overflow: hidden;`;
+
+  return `
+    table.print-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+    thead { display: table-header-group; }
+    tfoot { display: table-footer-group; }
+    th, td {
+      border: ${border};
+      border-bottom: ${borderBottom};
+      ${options.gridLines === "horizontal" ? "border-left: none; border-right: none;" : ""}
+      padding: ${vPad} 5px;
+      box-sizing: border-box;
+      text-align: left;
+      vertical-align: top;
+      font-size: ${fs}px;
+      ${cellBase}
+    }
+    thead th {
+      background: #f3f4f6;
+      font-weight: ${headerWeight};
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    tr.group-head td {
+      background: #e8eef6;
+      font-weight: 700;
+      font-size: ${fs + 1}px;
+      padding-top: 8px;
+      padding-bottom: 6px;
+      border-top: 2px solid #1e3a5f;
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+    }
+    tr.group-foot td {
+      background: #f9fafb;
+      font-weight: 600;
+      font-style: italic;
+      white-space: normal;
+    }
+    tr.group-break { page-break-before: always; break-before: page; }
+    td.col-last_name { font-weight: ${options.boldLastName ? 700 : 400}; }
+    td.col-checkbox_blank, th.col-checkbox_blank {
+      text-align: center;
+      white-space: nowrap;
+      overflow: visible;
+      text-overflow: clip;
+    }
+    td.col-row_number, th.col-row_number {
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: visible;
+      text-overflow: clip;
+    }
+    td.col-phone, th.col-phone,
+    td.col-phone2, th.col-phone2 {
+      white-space: nowrap;
+      overflow: visible;
+      text-overflow: clip;
+      font-variant-numeric: tabular-nums;
+    }
+    td.col-note_blank { min-height: 1.2em; }
+    ${zebra}
+  `;
+}
+
+function buildCss(options: PrintOptions): string {
+  const font = FONT_CSS[options.fontFamily];
+  const margin = MARGIN_CSS[options.margins];
+  const fs = options.fontSizePx;
 
   return `
     :root { color-scheme: light; }
@@ -79,51 +157,7 @@ function buildCss(options: PrintOptions): string {
       grid-template-columns: repeat(${options.pageColumns}, minmax(0, 1fr));
       gap: 10px;
     }
-    table.print-table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-    }
-    thead { display: table-header-group; }
-    tfoot { display: table-footer-group; }
-    th, td {
-      border: ${border};
-      border-bottom: ${borderBottom};
-      ${options.gridLines === "horizontal" ? "border-left: none; border-right: none;" : ""}
-      padding: ${pad};
-      text-align: left;
-      vertical-align: top;
-      font-size: ${fs}px;
-      white-space: ${whiteSpace};
-      overflow: ${overflow};
-      text-overflow: ${textOverflow};
-      word-break: ${options.singleLine ? "normal" : "break-word"};
-    }
-    thead th {
-      background: #f3f4f6;
-      font-weight: ${headerWeight};
-    }
-    tr { break-inside: avoid; page-break-inside: avoid; }
-    tr.group-head td {
-      background: #e8eef6;
-      font-weight: 700;
-      font-size: ${fs + 1}px;
-      padding-top: 8px;
-      padding-bottom: 6px;
-      border-top: 2px solid #1e3a5f;
-      white-space: normal;
-    }
-    tr.group-foot td {
-      background: #f9fafb;
-      font-weight: 600;
-      font-style: italic;
-    }
-    tr.group-break { page-break-before: always; break-before: page; }
-    td.col-last_name { font-weight: ${options.boldLastName ? 700 : 400}; }
-    td.col-checkbox_blank { text-align: center; width: 28px; }
-    td.col-note_blank { min-height: 1.2em; }
-    td.col-row_number { width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
-    ${zebra}
+    ${buildTableCellCss(options)}
     .screen-footer-hint { margin-top: 12px; font-size: 11px; color: #6b7280; }
     @page {
       size: ${options.pageSize} ${options.orientation};
@@ -218,6 +252,10 @@ export function buildAllRowHtmlChunks(
   return chunks;
 }
 
+function tableShell(cols: PrintColumnDef[], percents: number[], tableId: string, tbodyId: string): string {
+  return `<table class="print-table" id="${tableId}">${colgroupHtml(percents)}${theadHtml(cols)}<tbody id="${tbodyId}"></tbody></table>`;
+}
+
 export function buildPrintDocumentShell(input: {
   options: PrintOptions;
   cols: PrintColumnDef[];
@@ -225,8 +263,10 @@ export function buildPrintDocumentShell(input: {
   officeName?: string;
   totalCount: number;
   rowChunksJson: string;
+  widthPercents: number[];
 }): string {
-  const { options, cols, filterSummary, officeName, totalCount, rowChunksJson } = input;
+  const { options, cols, filterSummary, officeName, totalCount, rowChunksJson, widthPercents } =
+    input;
   const dateLabel = new Intl.DateTimeFormat("el-GR", { dateStyle: "short" }).format(new Date());
   const title = options.title.trim() || "Εκτύπωση";
   const metaParts: string[] = [];
@@ -236,9 +276,9 @@ export function buildPrintDocumentShell(input: {
 
   const tables =
     options.pageColumns <= 1
-      ? `<table class="print-table" id="print-table-0">${theadHtml(cols)}<tbody id="print-tbody-0"></tbody></table>`
+      ? tableShell(cols, widthPercents, "print-table-0", "print-tbody-0")
       : `<div class="cols-wrap">${Array.from({ length: options.pageColumns }, (_, i) =>
-          `<table class="print-table" id="print-table-${i}">${theadHtml(cols)}<tbody id="print-tbody-${i}"></tbody></table>`,
+          tableShell(cols, widthPercents, `print-table-${i}`, `print-tbody-${i}`),
         ).join("")}</div>`;
 
   return `<!doctype html>
@@ -296,7 +336,6 @@ export function buildPrintDocumentShell(input: {
         return;
       }
 
-      // Multi-column: split chunks round-robin by row pieces if single tbody stream.
       var i = 0;
       function next() {
         if (i >= chunks.length) {
@@ -314,7 +353,6 @@ export function buildPrintDocumentShell(input: {
             while (tmp.firstChild) tb.appendChild(tmp.firstChild);
           }
         } else {
-          // Distribute individual trs across columns
           var tmp2 = document.createElement("tbody");
           tmp2.innerHTML = html;
           var nodes = [];
@@ -352,7 +390,10 @@ export function buildPrintHtml(input: BuildPrintHtmlInput & { selectedIds?: Set<
   const buckets = preparePrintRows(input.rows, input.options, {
     selectedIds: input.selectedIds,
   });
-  const rowCount = buckets.reduce((n, b) => n + b.rows.length, 0);
+  const flatRows: PrintRow[] = [];
+  for (const b of buckets) flatRows.push(...b.rows);
+  const rowCount = flatRows.length;
+  const widths = computeColumnWidths(cols, flatRows, input.options.fontSizePx, input.options);
   const chunks = buildAllRowHtmlChunks(buckets, cols, input.options, 500);
   const html = buildPrintDocumentShell({
     options: input.options,
@@ -361,21 +402,44 @@ export function buildPrintHtml(input: BuildPrintHtmlInput & { selectedIds?: Set<
     officeName: input.officeName,
     totalCount: rowCount,
     rowChunksJson: JSON.stringify(chunks),
+    widthPercents: widths.percents,
   });
   return { html, rowCount };
 }
 
-/** Lightweight HTML snippet for live preview (first N rows). */
+export type PreviewBuildResult = {
+  html: string;
+  overflows: boolean;
+  sheetWidthMm: number;
+  sheetHeightMm: number;
+  contentWidthPx: number;
+};
+
+/** Live preview: same CSS + colgroup as print, scaled page frame. */
 export function buildPreviewTableHtml(
   rows: PrintRow[],
   options: PrintOptions,
   columnDefs: PrintColumnDef[],
   maxRows = 10,
-): string {
+): PreviewBuildResult {
   const cols = activeColumns(options, columnDefs);
+  const page = pageContentWidthPx(
+    options.pageSize,
+    options.orientation,
+    options.margins,
+    options.pageColumns,
+  );
+
   if (!cols.length) {
-    return `<p style="color:#6b7280;font-size:12px;padding:8px;">Επιλέξτε τουλάχιστον μία στήλη.</p>`;
+    return {
+      html: `<p style="color:#6b7280;font-size:12px;padding:8px;">Επιλέξτε τουλάχιστον μία στήλη.</p>`,
+      overflows: false,
+      sheetWidthMm: page.sheetWidthMm,
+      sheetHeightMm: page.sheetHeightMm,
+      contentWidthPx: page.contentWidthPx,
+    };
   }
+
   const buckets = preparePrintRows(rows.slice(0, maxRows * 3), options, { skipRange: true });
   const flat: PrintRow[] = [];
   for (const b of buckets) {
@@ -385,22 +449,44 @@ export function buildPreviewTableHtml(
     }
     if (flat.length >= maxRows) break;
   }
-  const head = cols.map((c) => `<th>${escapeHtml(c.label)}</th>`).join("");
+
+  const widths = computeColumnWidths(cols, flat.length ? flat : rows, options.fontSizePx, options);
+  const font = FONT_CSS[options.fontFamily];
+  const fs = options.fontSizePx;
+  const head = cols.map((c) => `<th class="col-${c.id}">${escapeHtml(c.label)}</th>`).join("");
   const body = flat
     .map((row, i) => {
       const tds = cols
-        .map((c) => `<td>${escapeHtml(cellValue(row, c.id, options, i + 1))}</td>`)
+        .map((c) => `<td class="col-${c.id}">${escapeHtml(cellValue(row, c.id, options, i + 1))}</td>`)
         .join("");
-      return `<tr>${tds}</tr>`;
+      return `<tr class="data-row">${tds}</tr>`;
     })
     .join("");
-  const fs = options.fontSizePx;
-  return `<div style="font-family:${FONT_CSS[options.fontFamily]};font-size:${fs}px;color:#111;">
-    <div style="font-weight:700;margin-bottom:4px;font-size:${fs + 2}px;">${escapeHtml(options.title || "Προεπισκόπηση")}</div>
-    ${options.subtitle ? `<div style="margin-bottom:4px;color:#4b5563;">${escapeHtml(options.subtitle)}</div>` : ""}
-    <table style="width:100%;border-collapse:collapse;table-layout:fixed;">
-      <thead><tr style="background:#f3f4f6;">${head}</tr></thead>
+
+  // Page aspect: content area + small header band.
+  const sheetW = page.sheetWidthMm;
+  const sheetH = Math.min(page.sheetHeightMm, sheetW * 0.72);
+  const contentWpx = page.contentWidthPx;
+
+  const html = `
+<div class="print-preview-sheet" style="width:${sheetW}mm;max-width:100%;aspect-ratio:${sheetW}/${sheetH};background:#fff;color:#111;border:1px solid #cbd5e1;box-shadow:0 1px 4px rgba(0,0,0,.08);overflow:hidden;position:relative;">
+  <div class="print-preview-inner" style="width:${contentWpx}px;transform-origin:top left;font-family:${font};font-size:${fs}px;padding:8px 10px;box-sizing:border-box;">
+    <div style="font-weight:700;margin-bottom:4px;font-size:${fs + 2}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(options.title || "Προεπισκόπηση")}</div>
+    ${options.subtitle ? `<div style="margin-bottom:4px;color:#4b5563;font-size:${fs}px;">${escapeHtml(options.subtitle)}</div>` : ""}
+    <style>${buildTableCellCss(options)}</style>
+    <table class="print-table">
+      ${colgroupHtml(widths.percents)}
+      <thead><tr>${head}</tr></thead>
       <tbody>${body || `<tr><td colspan="${cols.length}">—</td></tr>`}</tbody>
     </table>
-  </div>`;
+  </div>
+</div>`;
+
+  return {
+    html,
+    overflows: widths.overflows,
+    sheetWidthMm: sheetW,
+    sheetHeightMm: sheetH,
+    contentWidthPx: contentWpx,
+  };
 }
