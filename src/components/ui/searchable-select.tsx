@@ -105,7 +105,7 @@ export function SearchableSelect({
         aria-haspopup="listbox"
         aria-label={ariaLabel}
         className={cn(
-          "flex w-full items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2.5 text-left text-sm transition-all",
+          "flex w-full min-h-[44px] items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2.5 text-left text-base transition-all lg:min-h-0 lg:text-sm",
           open
             ? "border-primary bg-primary/5 ring-2 ring-primary/20"
             : "border-border hover:border-primary/40",
@@ -171,7 +171,7 @@ export function SearchableSelect({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={searchPlaceholder}
-              className="w-full rounded-xl border border-border/40 bg-muted/60 py-2 pl-9 pr-9 text-sm transition-colors focus:bg-background focus:outline-none focus:ring-2 focus:ring-primary/30"
+              className="min-h-[44px] w-full rounded-xl border border-border/40 bg-muted/60 py-2 pl-9 pr-9 text-base transition-colors focus:bg-background focus:outline-none focus:ring-2 focus:ring-primary/30 lg:min-h-0 lg:text-sm"
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   e.stopPropagation();
@@ -194,7 +194,7 @@ export function SearchableSelect({
           </div>
         </div>
 
-        <div className="max-h-72 overflow-y-auto py-1.5">
+        <div className="max-h-60 overflow-y-auto overflow-x-hidden py-1.5 lg:max-h-72">
           <div
             role="option"
             aria-selected={!value}

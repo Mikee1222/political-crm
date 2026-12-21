@@ -17,7 +17,7 @@ export type MobileFilterSheetProps = {
 
 /**
  * Mobile-only bottom sheet for advanced search filters (contacts/requests).
- * Portal + backdrop + Escape; slides up from bottom with safe-area padding.
+ * Portal + backdrop + Escape; full-height sheet above the bottom nav.
  * Hidden at `lg` so desktop keeps the sidebar.
  */
 export function MobileFilterSheet({
@@ -48,12 +48,16 @@ export function MobileFilterSheet({
         onClose();
       }
     };
-    const prev = document.body.style.overflow;
+    const prevBody = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const main = document.querySelector<HTMLElement>(".main-scroll");
+    const prevMain = main?.style.overflow ?? "";
+    if (main) main.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(t);
-      document.body.style.overflow = prev;
+      document.body.style.overflow = prevBody;
+      if (main) main.style.overflow = prevMain;
       window.removeEventListener("keydown", onKey);
     };
   }, [open, onClose]);
@@ -65,7 +69,7 @@ export function MobileFilterSheet({
       <button
         type="button"
         className={cn(
-          "fixed inset-0 z-[60] transition-opacity duration-200 ease-out [background:var(--overlay-scrim)] backdrop-blur-[2px]",
+          "fixed inset-0 z-[200] transition-opacity duration-200 ease-out [background:var(--overlay-scrim)] backdrop-blur-[2px]",
           entered ? "opacity-100" : "opacity-0",
         )}
         aria-label="Κλείσιμο φίλτρων"
@@ -76,7 +80,7 @@ export function MobileFilterSheet({
         aria-modal
         aria-labelledby={titleId}
         className={cn(
-          "fixed inset-x-0 bottom-0 z-[70] flex max-h-[min(92dvh,720px)] flex-col rounded-t-3xl border border-b-0 border-[var(--border)] bg-[var(--bg-card)] pb-[calc(4.25rem+env(safe-area-inset-bottom,0px))] shadow-[0_-12px_40px_rgba(0,0,0,0.45)] transition-transform duration-200 ease-out",
+          "fixed inset-x-0 bottom-0 top-[env(safe-area-inset-top,0px)] z-[210] flex max-h-[100dvh] flex-col overflow-hidden rounded-t-3xl border border-b-0 border-[var(--border)] bg-[var(--bg-card)] shadow-[0_-12px_40px_rgba(0,0,0,0.45)] transition-transform duration-200 ease-out",
           entered ? "translate-y-0" : "translate-y-full",
           className,
         )}
@@ -97,9 +101,9 @@ export function MobileFilterSheet({
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 pb-4">{children}</div>
         {footer != null ? (
-          <div className="shrink-0 border-t border-[var(--border)] bg-[var(--bg-elevated)]/80 px-3 py-3">
+          <div className="shrink-0 border-t border-[var(--border)] bg-[var(--bg-card)] px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             {footer}
           </div>
         ) : null}

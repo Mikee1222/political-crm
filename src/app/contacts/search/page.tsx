@@ -21,8 +21,9 @@ import { SearchPagination } from "@/components/search/search-pagination";
 import { SearchResultsHeader } from "@/components/search/search-results-header";
 import { SearchResultsOverlay } from "@/components/search/search-results-overlay";
 import { EmptyState } from "@/components/ui/empty-state";
-import { MobileFilterFab } from "@/components/mobile/mobile-filter-fab";
 import { MobileFilterSheet } from "@/components/mobile/mobile-filter-sheet";
+import { SearchFilterActions } from "@/components/search/search-filter-actions";
+import type { ContactSearchFiltersPanelHandle } from "@/components/contacts/search/contact-search-filters-panel";
 import { PageHeader } from "@/components/ui/page-header";
 import { useContactTabs } from "@/contexts/contact-tabs-context";
 import { useFormToast } from "@/contexts/form-toast-context";
@@ -77,6 +78,22 @@ type PrintableContactRow = {
   political_stance: string | null;
 };
 
+function readSearchScrollY(nested: HTMLElement | null): number {
+  if (nested && nested.scrollHeight > nested.clientHeight + 2) return nested.scrollTop;
+  const main = document.querySelector(".main-scroll");
+  return main instanceof HTMLElement ? main.scrollTop : window.scrollY;
+}
+
+function restoreSearchScrollY(nested: HTMLElement | null, scrollY: number) {
+  if (nested && window.matchMedia("(min-width: 1024px)").matches) {
+    nested.scrollTo({ top: scrollY });
+    return;
+  }
+  const main = document.querySelector(".main-scroll");
+  if (main instanceof HTMLElement) main.scrollTo({ top: scrollY });
+  else window.scrollTo({ top: scrollY });
+}
+
 function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -121,6 +138,7 @@ function ContactSearchPageInner() {
   /** When set, matching filters+page skip network fetch (session restore). */
   const restoredFingerprintRef = useRef<string | null>(null);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileFiltersPanelRef = useRef<ContactSearchFiltersPanelHandle | null>(null);
   const navIdsAbortRef = useRef<AbortController | null>(null);
   const stateSnapshotRef = useRef({
     hasSearched: false,
@@ -264,7 +282,7 @@ function ContactSearchPageInner() {
       scrollY:
         typeof scrollY === "number"
           ? scrollY
-          : (resultsScrollRef.current?.scrollTop ?? 0),
+          : readSearchScrollY(resultsScrollRef.current),
       urlQuery,
     });
   }, []);
@@ -290,7 +308,7 @@ function ContactSearchPageInner() {
     const scrollTarget = cached.scrollY;
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        resultsScrollRef.current?.scrollTo({ top: scrollTarget });
+        restoreSearchScrollY(resultsScrollRef.current, scrollTarget);
       });
     });
   }, [contactSearchFingerprint]);
@@ -854,6 +872,7 @@ function ContactSearchPageInner() {
 
   const mobileFiltersPanel = (
     <ContactSearchFiltersPanel
+      ref={mobileFiltersPanelRef}
       filters={draftFilters}
       onChange={setDraftFilters}
       onSearch={runSearch}
@@ -861,6 +880,7 @@ function ContactSearchPageInner() {
       onSaveFilters={handleSaveFilters}
       savingFilters={savingFilters}
       sheetMode
+      hideActions
       onCloseSheet={() => setMobileFiltersOpen(false)}
     />
   );
@@ -876,7 +896,7 @@ function ContactSearchPageInner() {
   return (
     <div
       className={cn(
-        "transition-all duration-300",
+        "overflow-x-hidden transition-all duration-300",
         focusMode && "fixed inset-0 z-[200] flex flex-col overflow-hidden bg-background",
       )}
     >
@@ -937,7 +957,8 @@ function ContactSearchPageInner() {
             ) : null}
 
             {/* Results */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col p-3 pb-20 sm:p-4 lg:p-5">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden p-3 pb-20 sm:p-4 lg:p-5">
+          <div className="max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-[var(--bg-primary)] max-lg:pb-1 max-lg:pt-1 lg:contents">
           <SearchResultsHeader
             count={total}
             countLabel="αποτελέσματα"
@@ -968,10 +989,10 @@ function ContactSearchPageInner() {
                     type="button"
                     onClick={() => handleSetFocusMode(true)}
                     title="Λειτουργία εστίασης"
-                    className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs transition-colors hover:bg-[var(--bg-elevated)]"
+                    className="hidden h-9 items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-xs transition-colors hover:bg-[var(--bg-elevated)] lg:inline-flex"
                   >
                     <Maximize2 className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Εστίαση</span>
+                    Εστίαση
                   </button>
                 ) : null}
               </>
@@ -995,6 +1016,7 @@ function ContactSearchPageInner() {
               ) : undefined
             }
           />
+          </div>
 
           {filterSummaryLabel ? (
             <ActiveFilterSummaryChip label={filterSummaryLabel} onClear={clearFilters} />
@@ -1008,7 +1030,7 @@ function ContactSearchPageInner() {
             <RestoredSearchBanner onDismiss={clearFilters} />
           ) : null}
 
-          <div ref={resultsScrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          <div ref={resultsScrollRef} className="min-h-0 flex-1 lg:overflow-y-auto">
             {!hasSearched ? (
               <EmptyState
                 icon={<SlidersHorizontal className="h-12 w-12 text-[var(--text-muted)]" aria-hidden />}
@@ -1046,7 +1068,7 @@ function ContactSearchPageInner() {
               page={page}
               totalPages={totalPages}
               disabled={loading}
-              className="mt-4"
+              className="mt-4 pb-24 lg:pb-0"
               onPageChange={(next) => {
                 restoredFingerprintRef.current = null;
                 setRestoredFromCache(false);
@@ -1062,12 +1084,28 @@ function ContactSearchPageInner() {
         </div>
       </div>
 
-      <MobileFilterFab onClick={() => setMobileFiltersOpen(true)} badgeCount={chips.length} />
-
       <MobileFilterSheet
         open={mobileFiltersOpen}
         onClose={() => setMobileFiltersOpen(false)}
         title="Φίλτρα αναζήτησης"
+        footer={
+          <SearchFilterActions
+            sheetMode
+            onSearch={() => mobileFiltersPanelRef.current?.runSearch()}
+            onClear={clearFilters}
+            clearLabel="Καθαρισμός"
+            extraActions={
+              <button
+                type="button"
+                className="flex h-10 min-h-[40px] items-center justify-center px-2 text-sm font-medium text-[var(--accent)] disabled:opacity-50"
+                onClick={() => mobileFiltersPanelRef.current?.saveFilters()}
+                disabled={savingFilters}
+              >
+                Αποθήκευση φίλτρων
+              </button>
+            }
+          />
+        }
       >
         {mobileFiltersPanel}
       </MobileFilterSheet>

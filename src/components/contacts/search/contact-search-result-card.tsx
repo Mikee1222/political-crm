@@ -62,6 +62,8 @@ export function ContactSearchResultCard({
   const allGroups = resolveGroupChips(c);
   const visibleGroups = allGroups.slice(0, 3);
   const extraGroups = allGroups.length > 3 ? allGroups.length - 3 : 0;
+  const mobileVisibleGroups = allGroups.slice(0, 2);
+  const mobileExtraGroups = allGroups.length > 2 ? allGroups.length - 2 : 0;
 
   return (
     <div
@@ -98,9 +100,31 @@ export function ContactSearchResultCard({
 
       <div className="min-w-0 flex-1">
         <ContactStatusBadges contact={c} size="xs" className="mb-1" />
-        <div className="min-w-0 text-[15px] font-bold leading-snug text-[var(--text-primary)] sm:truncate">
+        <div className="min-w-0 break-words text-[15px] font-bold leading-snug text-[var(--text-primary)] sm:truncate">
           {c.first_name} {c.last_name}
         </div>
+        {allGroups.length > 0 ? (
+          <div className="mt-1 flex min-w-0 flex-wrap gap-1 sm:hidden">
+            {mobileVisibleGroups.map((g) => (
+              <span
+                key={g.name}
+                className={cn(
+                  GROUP_CHIP_CLASS,
+                  "inline-flex max-w-[8.5rem] items-center truncate rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                )}
+                style={g.color ? getGroupChipStyle(g.color) : undefined}
+                title={g.name}
+              >
+                {g.name}
+              </span>
+            ))}
+            {mobileExtraGroups > 0 ? (
+              <span className="inline-flex items-center rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                +{mobileExtraGroups}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--text-secondary)]">
           {c.municipality?.trim() ? (
             <span className="truncate">{c.municipality}</span>
@@ -152,7 +176,7 @@ export function ContactSearchResultCard({
           onClick={(e) => e.stopPropagation()}
           className={cn(
             lux.btnPrimary,
-            "shrink-0 !h-11 !min-h-[44px] !rounded-lg !px-3 !py-0 opacity-100 transition-opacity sm:!h-9 sm:!min-h-9 sm:!px-2.5 sm:opacity-0 sm:group-hover/contact-card:opacity-100",
+            "h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 !rounded-lg !px-0 !py-0 opacity-100 transition-opacity sm:!h-9 sm:!min-h-9 sm:!w-auto sm:!min-w-0 sm:!px-2.5 sm:opacity-0 sm:group-hover/contact-card:opacity-100",
           )}
           title="Κλήση"
           aria-label="Κλήση"

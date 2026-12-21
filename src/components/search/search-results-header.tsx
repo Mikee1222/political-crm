@@ -26,10 +26,10 @@ export function SearchResultsHeader({
 }) {
   return (
     <div className={cn("mb-4", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 max-lg:flex-nowrap">
         <div className="flex min-w-0 items-center gap-2">
           {leadingActions}
-          <h2 className="text-base font-bold text-[var(--text-primary)]">
+          <h2 className="min-w-0 truncate text-base font-bold text-[var(--text-primary)]">
             {hasSearched ? (
               <>
                 {count.toLocaleString("el-GR")} {countLabel}
@@ -40,7 +40,7 @@ export function SearchResultsHeader({
           </h2>
         </div>
         {exportButton || trailingActions ? (
-          <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-2 lg:flex">
             {trailingActions}
             {exportButton ? (
               <button

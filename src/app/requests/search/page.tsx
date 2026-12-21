@@ -19,8 +19,9 @@ import { RestoredSearchBanner } from "@/components/search/restored-search-banner
 import { SearchPagination } from "@/components/search/search-pagination";
 import { SearchResultsHeader } from "@/components/search/search-results-header";
 import { SearchResultsOverlay } from "@/components/search/search-results-overlay";
-import { MobileFilterFab } from "@/components/mobile/mobile-filter-fab";
 import { MobileFilterSheet } from "@/components/mobile/mobile-filter-sheet";
+import { SearchFilterActions } from "@/components/search/search-filter-actions";
+import type { RequestSearchFiltersPanelHandle } from "@/components/requests/search/request-search-filters-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { useContactTabs } from "@/contexts/contact-tabs-context";
@@ -58,6 +59,22 @@ const FILTERS_WIDTH = 320;
 const STORAGE_FILTERS_OPEN = "crm-request-search-filters-open";
 const SLOW_SEARCH_MS = 500;
 
+function readSearchScrollY(nested: HTMLElement | null): number {
+  if (nested && nested.scrollHeight > nested.clientHeight + 2) return nested.scrollTop;
+  const main = document.querySelector(".main-scroll");
+  return main instanceof HTMLElement ? main.scrollTop : window.scrollY;
+}
+
+function restoreSearchScrollY(nested: HTMLElement | null, scrollY: number) {
+  if (nested && window.matchMedia("(min-width: 1024px)").matches) {
+    nested.scrollTo({ top: scrollY });
+    return;
+  }
+  const main = document.querySelector(".main-scroll");
+  if (main instanceof HTMLElement) main.scrollTo({ top: scrollY });
+  else window.scrollTo({ top: scrollY });
+}
+
 function RequestSearchPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -81,6 +98,7 @@ function RequestSearchPageInner() {
   const skipUrlSyncOnceRef = useRef(false);
   const restoredFingerprintRef = useRef<string | null>(null);
   const resultsScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileFiltersPanelRef = useRef<RequestSearchFiltersPanelHandle | null>(null);
   const navIdsAbortRef = useRef<AbortController | null>(null);
   const stateSnapshotRef = useRef({
     hasSearched: false,
@@ -180,7 +198,7 @@ function RequestSearchPageInner() {
       page: snap.page,
       results: snap.requests,
       total: snap.total,
-      scrollY: resultsScrollRef.current?.scrollTop ?? 0,
+      scrollY: readSearchScrollY(resultsScrollRef.current),
       urlQuery,
     });
   }, []);
@@ -200,7 +218,7 @@ function RequestSearchPageInner() {
       const scrollTarget = cached.scrollY;
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          resultsScrollRef.current?.scrollTo({ top: scrollTarget });
+          restoreSearchScrollY(resultsScrollRef.current, scrollTarget);
         });
       });
     },
@@ -455,17 +473,19 @@ function RequestSearchPageInner() {
 
   const mobileFiltersPanel = (
     <RequestSearchFiltersPanel
+      ref={mobileFiltersPanelRef}
       filters={draftFilters}
       onChange={setDraftFilters}
       onSearch={runSearch}
       onClear={clearFilters}
       sheetMode
+      hideActions
       onCloseSheet={() => setMobileFiltersOpen(false)}
     />
   );
 
   return (
-    <div className={cn(lux.pageBg, lux.pageAnimated, "flex min-h-0 flex-1 flex-col")}>
+    <div className={cn(lux.pageBg, lux.pageAnimated, "flex min-h-0 flex-1 flex-col overflow-x-hidden")}>
       <PageHeader title="Αναζήτηση Αιτημάτων" subtitle="Προχωρημένα φίλτρα και στοχευμένη λίστα" />
 
       <div className="relative flex min-h-0 flex-1 gap-0">
@@ -484,7 +504,8 @@ function RequestSearchPageInner() {
           <FilterSidebarToggle open={false} onClick={toggleFiltersOpen} className="left-0 hidden lg:flex" />
         ) : null}
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col p-3 pb-20 sm:p-4 lg:p-5">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden p-3 pb-20 sm:p-4 lg:p-5">
+          <div className="max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-[var(--bg-primary)] max-lg:pb-1 max-lg:pt-1 lg:contents">
           <SearchResultsHeader
             count={total}
             countLabel="αποτελέσματα"
@@ -509,6 +530,7 @@ function RequestSearchPageInner() {
               </button>
             }
           />
+          </div>
 
           {filterSummaryLabel ? (
             <ActiveFilterSummaryChip label={filterSummaryLabel} onClear={clearFilters} />
@@ -522,7 +544,7 @@ function RequestSearchPageInner() {
             <RestoredSearchBanner onDismiss={clearFilters} />
           ) : null}
 
-          <div ref={resultsScrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          <div ref={resultsScrollRef} className="min-h-0 flex-1 lg:overflow-y-auto">
             {!hasSearched ? (
               <EmptyState
                 icon={<SlidersHorizontal className="h-12 w-12 text-[var(--text-muted)]" aria-hidden />}
@@ -589,7 +611,7 @@ function RequestSearchPageInner() {
               page={page}
               totalPages={totalPages}
               disabled={loading}
-              className="mt-4"
+              className="mt-4 pb-24 lg:pb-0"
               onPageChange={(next) => {
                 restoredFingerprintRef.current = null;
                 setRestoredFromCache(false);
@@ -605,12 +627,18 @@ function RequestSearchPageInner() {
         </div>
       </div>
 
-      <MobileFilterFab onClick={() => setMobileFiltersOpen(true)} badgeCount={chips.length} />
-
       <MobileFilterSheet
         open={mobileFiltersOpen}
         onClose={() => setMobileFiltersOpen(false)}
         title="Φίλτρα αναζήτησης"
+        footer={
+          <SearchFilterActions
+            sheetMode
+            onSearch={() => mobileFiltersPanelRef.current?.runSearch()}
+            onClear={clearFilters}
+            clearLabel="Καθαρισμός"
+          />
+        }
       >
         {mobileFiltersPanel}
       </MobileFilterSheet>

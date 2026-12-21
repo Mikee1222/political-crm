@@ -28,7 +28,7 @@ export function FilterSection({
     >
       <button
         type="button"
-        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+        className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2.5 text-left lg:min-h-0"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >

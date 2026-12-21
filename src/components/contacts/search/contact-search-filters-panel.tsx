@@ -9,7 +9,7 @@ import {
   Vote,
   Database,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { lux } from "@/lib/luxury-styles";
 import type { ContactListFilters } from "@/lib/contacts-filters";
 import {
@@ -67,17 +67,12 @@ export function filtersFromDraft(d: Draft): ContactListFilters {
 
 const filterLabelClass = "mb-1.5 block text-xs font-medium text-[var(--text-secondary)]";
 
-export function ContactSearchFiltersPanel({
-  filters,
-  onChange,
-  onSearch,
-  onClear,
-  onSaveFilters,
-  savingFilters,
-  sheetMode = false,
-  onCloseSheet,
-  hideActions = false,
-}: {
+export type ContactSearchFiltersPanelHandle = {
+  runSearch: () => void;
+  saveFilters: () => void;
+};
+
+type ContactSearchFiltersPanelProps = {
   filters: ContactListFilters;
   onChange: (f: ContactListFilters) => void;
   onSearch: (f: ContactListFilters) => void;
@@ -89,7 +84,30 @@ export function ContactSearchFiltersPanel({
   onCloseSheet?: () => void;
   /** When true, omit sticky actions (parent sheet provides footer). */
   hideActions?: boolean;
-}) {
+};
+
+function sectionDefaultOpen(sheetMode: boolean, isFirst: boolean, hasActive: boolean) {
+  if (!sheetMode) return true;
+  return isFirst || hasActive;
+}
+
+export const ContactSearchFiltersPanel = forwardRef<
+  ContactSearchFiltersPanelHandle,
+  ContactSearchFiltersPanelProps
+>(function ContactSearchFiltersPanel(
+  {
+    filters,
+    onChange,
+    onSearch,
+    onClear,
+    onSaveFilters,
+    savingFilters,
+    sheetMode = false,
+    onCloseSheet,
+    hideActions = false,
+  },
+  ref,
+) {
   const [draft, setDraft] = useState<Draft>(() => draftFromFilters(filters));
   const cachedMunis = peekMunicipalities();
   const cachedTops = peekToponyms();
@@ -172,10 +190,54 @@ export function ContactSearchFiltersPanel({
     onSearch(f);
   };
 
+  const saveFilters = () => {
+    const f = filtersFromDraft(draft);
+    applyDraft();
+    onSaveFilters(f);
+  };
+
+  useImperativeHandle(ref, () => ({ runSearch, saveFilters }));
+
+  const personalActive =
+    Boolean(draft.first_name.trim()) ||
+    Boolean(draft.last_name.trim()) ||
+    Boolean(draft.father_name.trim()) ||
+    Boolean(draft.gender) ||
+    draft.ageGroups.length > 0 ||
+    draft.birthday_today ||
+    draft.nameday_today;
+  const locationActive = draft.municipalities.length > 0 || draft.toponyms.length > 0;
+  const contactActive =
+    Boolean(draft.phone.trim()) ||
+    Boolean(draft.mobile_presence) ||
+    Boolean(draft.landline_presence) ||
+    Boolean(draft.email_presence);
+  const groupsActive =
+    draft.group_ids.length > 0 || draft.exclude_group_ids.length > 0 || draft.group_match === "and";
+  const sourcesActive = draft.source_ids.length > 0 || draft.exclude_source_ids.length > 0;
+  const electoralActive = Boolean(draft.ekl_ar) || Boolean(draft.electoral_district.trim());
+  const requestsActive = Boolean(draft.has_request) || Boolean(draft.request_status);
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1 pb-4">
-        <FilterSection title="Προσωπικά Στοιχεία" icon={User}>
+    <div
+      className={cn(
+        "flex min-h-0 flex-col overflow-x-hidden",
+        sheetMode ? "min-h-0 flex-1" : "h-full",
+      )}
+    >
+      <div
+        className={cn(
+          "space-y-4",
+          sheetMode
+            ? "pb-4"
+            : "min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 pb-4",
+        )}
+      >
+        <FilterSection
+          title="Προσωπικά Στοιχεία"
+          icon={User}
+          defaultOpen={sectionDefaultOpen(sheetMode, true, personalActive)}
+        >
           <div>
             <label className={filterLabelClass} htmlFor="cs-first">
               Όνομα
@@ -230,7 +292,7 @@ export function ContactSearchFiltersPanel({
                     type="button"
                     onClick={() => toggleAgeGroup(key)}
                     className={cn(
-                      "rounded-full px-3 py-1.5 text-xs font-medium transition-all duration-200",
+                      "min-h-[44px] rounded-full px-3 py-1.5 text-base font-medium transition-all duration-200 lg:min-h-0 lg:text-xs",
                       active
                         ? "bg-[var(--accent)] text-white shadow-sm"
                         : "border border-[var(--border)] text-[var(--text-muted)] hover:border-[color-mix(in_srgb,var(--accent)_40%,var(--border))]",
@@ -242,7 +304,7 @@ export function ContactSearchFiltersPanel({
               })}
             </div>
           </div>
-          <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)]/50">
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)]/50 lg:min-h-0">
             <input
               type="checkbox"
               className="h-4 w-4 rounded border-[var(--border)] accent-[var(--accent)]"
@@ -251,7 +313,7 @@ export function ContactSearchFiltersPanel({
             />
             Γενέθλια σήμερα
           </label>
-          <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)]/50">
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)]/50 lg:min-h-0">
             <input
               type="checkbox"
               className="h-4 w-4 rounded border-[var(--border)] accent-[var(--accent)]"
@@ -262,7 +324,11 @@ export function ContactSearchFiltersPanel({
           </label>
         </FilterSection>
 
-        <FilterSection title="Τοπωνύμιο & Δήμος που ψηφίζει" icon={MapPin}>
+        <FilterSection
+          title="Τοπωνύμιο & Δήμος που ψηφίζει"
+          icon={MapPin}
+          defaultOpen={sectionDefaultOpen(sheetMode, false, locationActive)}
+        >
           <div>
             <label className={filterLabelClass}>Δήμος που ψηφίζει</label>
             <SearchableMultiSelect
@@ -309,7 +375,11 @@ export function ContactSearchFiltersPanel({
           </div>
         </FilterSection>
 
-        <FilterSection title="Επικοινωνία" icon={Phone}>
+        <FilterSection
+          title="Επικοινωνία"
+          icon={Phone}
+          defaultOpen={sectionDefaultOpen(sheetMode, false, contactActive)}
+        >
           <div>
             <label className={filterLabelClass} htmlFor="cs-phone">
               Τηλέφωνο
@@ -350,7 +420,11 @@ export function ContactSearchFiltersPanel({
           </div>
         </FilterSection>
 
-        <FilterSection title="Ομάδες" icon={Users}>
+        <FilterSection
+          title="Ομάδες"
+          icon={Users}
+          defaultOpen={sectionDefaultOpen(sheetMode, false, groupsActive)}
+        >
           <div>
             <label className={filterLabelClass}>Συμπερίληψη ομάδων</label>
             <SearchableMultiSelect
@@ -408,7 +482,11 @@ export function ContactSearchFiltersPanel({
           </div>
         </FilterSection>
 
-        <FilterSection title="Πηγές" icon={Database}>
+        <FilterSection
+          title="Πηγές"
+          icon={Database}
+          defaultOpen={sectionDefaultOpen(sheetMode, false, sourcesActive)}
+        >
           <div>
             <label className={filterLabelClass}>Να έχει</label>
             <SearchableMultiSelect
@@ -455,7 +533,11 @@ export function ContactSearchFiltersPanel({
           </div>
         </FilterSection>
 
-        <FilterSection title="Εκλογικά" icon={Vote}>
+        <FilterSection
+          title="Εκλογικά"
+          icon={Vote}
+          defaultOpen={sectionDefaultOpen(sheetMode, false, electoralActive)}
+        >
           <div>
             <span className={filterLabelClass}>Εκλ. περιφέρεια (ekl_ar)</span>
             <SegmentedControl
@@ -477,7 +559,11 @@ export function ContactSearchFiltersPanel({
           </div>
         </FilterSection>
 
-        <FilterSection title="Αιτήματα" icon={FileText}>
+        <FilterSection
+          title="Αιτήματα"
+          icon={FileText}
+          defaultOpen={sectionDefaultOpen(sheetMode, false, requestsActive)}
+        >
           <div>
             <span className={filterLabelClass}>Έχει αίτημα</span>
             <SegmentedControl
@@ -516,11 +602,7 @@ export function ContactSearchFiltersPanel({
                 "w-full !rounded-lg !py-0 text-sm",
                 sheetMode ? "!h-11 !min-h-[44px]" : "!h-10",
               )}
-              onClick={() => {
-                const f = filtersFromDraft(draft);
-                applyDraft();
-                onSaveFilters(f);
-              }}
+              onClick={saveFilters}
               disabled={savingFilters}
             >
               Αποθήκευση φίλτρων
@@ -530,4 +612,4 @@ export function ContactSearchFiltersPanel({
       ) : null}
     </div>
   );
-}
+});

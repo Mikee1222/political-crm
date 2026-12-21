@@ -13,7 +13,12 @@ import {
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
-export type PortalDropdownPosition = { top: number; left: number; width: number };
+export type PortalDropdownPosition = {
+  top: number;
+  left: number;
+  width: number;
+  maxHeight?: number;
+};
 
 /** Above CenteredModal overlay (9998). */
 const PANEL_Z_INDEX = 10000;
@@ -52,10 +57,23 @@ export function usePortalDropdown(opts?: UsePortalDropdownOptions): PortalDropdo
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const width = Math.max(rect.width, opts?.minWidth ?? 0);
-    const left =
-      opts?.align === "right" ? Math.max(8, rect.right - width) : rect.left;
-    setPos({ top: rect.bottom + 4, left, width });
+    const margin = 8;
+    const gap = 4;
+    const maxWidth = Math.max(0, window.innerWidth - margin * 2);
+    const width = Math.min(Math.max(rect.width, opts?.minWidth ?? 0), maxWidth);
+    let left = opts?.align === "right" ? rect.right - width : rect.left;
+    left = Math.min(Math.max(margin, left), window.innerWidth - width - margin);
+
+    const spaceBelow = window.innerHeight - rect.bottom - gap - margin;
+    const spaceAbove = rect.top - gap - margin;
+    const preferred = 280;
+    let top = rect.bottom + gap;
+    let maxHeight = Math.min(preferred, Math.max(120, spaceBelow));
+    if (spaceBelow < 160 && spaceAbove > spaceBelow) {
+      maxHeight = Math.min(preferred, Math.max(120, spaceAbove));
+      top = Math.max(margin, rect.top - gap - maxHeight);
+    }
+    setPos({ top, left, width, maxHeight });
   }, [opts?.align, opts?.minWidth]);
 
   useLayoutEffect(() => {
@@ -145,8 +163,9 @@ export function PortalDropdownPanel({
         left: pos.left,
         width: pos.width,
         zIndex: PANEL_Z_INDEX,
+        maxHeight: pos.maxHeight,
       }}
-      className={cn(PORTAL_DROPDOWN_PANEL_CLASS, className)}
+      className={cn(PORTAL_DROPDOWN_PANEL_CLASS, pos.maxHeight != null && "overflow-y-auto", className)}
     >
       {children}
     </div>,

@@ -1,7 +1,7 @@
 "use client";
 
 import { Calendar, FileText, FolderOpen, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { FilterSection } from "@/components/contacts/search/filter-section";
 import { FilterFieldChips } from "@/components/contacts/search/filter-field-chips";
 import { ContactSearchCombobox } from "@/components/requests/contact-search-combobox";
@@ -16,23 +16,38 @@ import { cn } from "@/lib/utils";
 
 const filterLabelClass = "mb-1.5 block text-xs font-medium text-[var(--text-secondary)]";
 
-export function RequestSearchFiltersPanel({
-  filters,
-  onChange,
-  onSearch,
-  onClear,
-  sheetMode = false,
-  onCloseSheet,
-  hideActions = false,
-}: {
-  filters: RequestListFilters;
-  onChange: (f: RequestListFilters) => void;
-  onSearch: (f: RequestListFilters) => void;
-  onClear: () => void;
-  sheetMode?: boolean;
-  onCloseSheet?: () => void;
-  hideActions?: boolean;
-}) {
+export type RequestSearchFiltersPanelHandle = {
+  runSearch: () => void;
+};
+
+function sectionDefaultOpen(sheetMode: boolean, isFirst: boolean, hasActive: boolean) {
+  if (!sheetMode) return true;
+  return isFirst || hasActive;
+}
+
+export const RequestSearchFiltersPanel = forwardRef<
+  RequestSearchFiltersPanelHandle,
+  {
+    filters: RequestListFilters;
+    onChange: (f: RequestListFilters) => void;
+    onSearch: (f: RequestListFilters) => void;
+    onClear: () => void;
+    sheetMode?: boolean;
+    onCloseSheet?: () => void;
+    hideActions?: boolean;
+  }
+>(function RequestSearchFiltersPanel(
+  {
+    filters,
+    onChange,
+    onSearch,
+    onClear,
+    sheetMode = false,
+    onCloseSheet,
+    hideActions = false,
+  },
+  ref,
+) {
   const [draft, setDraft] = useState<RequestListFilters>(filters);
   const { loading, categoryOptions, assigneeOptions } = useRequestFilterOptions();
 
@@ -52,10 +67,39 @@ export function RequestSearchFiltersPanel({
     onSearch(draft);
   };
 
+  useImperativeHandle(ref, () => ({ runSearch: applyAndSearch }));
+
+  const peopleActive =
+    Boolean(draft.requester_contact_id) ||
+    Boolean(draft.affected_contact_id) ||
+    Boolean(draft.helper_contact_id);
+  const categoriesActive = draft.category_ids.length > 0 || draft.exclude_category_ids.length > 0;
+  const detailsActive =
+    Boolean(draft.request_code.trim()) ||
+    Boolean(draft.status) ||
+    Boolean(draft.handler_id) ||
+    Boolean(draft.search.trim()) ||
+    Boolean(draft.notes.trim());
+  const datesActive = Boolean(draft.created_from) || Boolean(draft.created_to);
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1 pb-4">
-        <FilterSection title="Πρόσωπα Αιτήματος" icon={Users}>
+    <div
+      className={cn(
+        "flex min-h-0 flex-col overflow-x-hidden",
+        sheetMode ? "min-h-0 flex-1" : "h-full",
+      )}
+    >
+      <div
+        className={cn(
+          "space-y-4",
+          sheetMode ? "pb-4" : "min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 pb-4",
+        )}
+      >
+        <FilterSection
+          title="Πρόσωπα Αιτήματος"
+          icon={Users}
+          defaultOpen={sectionDefaultOpen(sheetMode, true, peopleActive)}
+        >
           <ContactSearchCombobox
             label="Αιτών (επαφή)"
             valueId={draft.requester_contact_id}
@@ -91,7 +135,11 @@ export function RequestSearchFiltersPanel({
           />
         </FilterSection>
 
-        <FilterSection title="Κατηγορίες Αιτήματος" icon={FolderOpen}>
+        <FilterSection
+          title="Κατηγορίες Αιτήματος"
+          icon={FolderOpen}
+          defaultOpen={sectionDefaultOpen(sheetMode, false, categoriesActive)}
+        >
           <div>
             <label className={filterLabelClass}>Συμπερίληψη κατηγοριών</label>
             <SearchableMultiSelect
@@ -144,7 +192,11 @@ export function RequestSearchFiltersPanel({
           </div>
         </FilterSection>
 
-        <FilterSection title="Στοιχεία Αιτήματος" icon={FileText}>
+        <FilterSection
+          title="Στοιχεία Αιτήματος"
+          icon={FileText}
+          defaultOpen={sectionDefaultOpen(sheetMode, false, detailsActive)}
+        >
           <div>
             <label className={filterLabelClass} htmlFor="rs-code">
               Κωδικός αιτήματος
@@ -207,7 +259,11 @@ export function RequestSearchFiltersPanel({
           </div>
         </FilterSection>
 
-        <FilterSection title="Ημερομηνίες" icon={Calendar}>
+        <FilterSection
+          title="Ημερομηνίες"
+          icon={Calendar}
+          defaultOpen={sectionDefaultOpen(sheetMode, false, datesActive)}
+        >
           <div>
             <label className={filterLabelClass} htmlFor="rs-from">
               Δημιουργία από
@@ -245,4 +301,4 @@ export function RequestSearchFiltersPanel({
       ) : null}
     </div>
   );
-}
+});
