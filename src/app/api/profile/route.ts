@@ -57,7 +57,7 @@ export async function GET() {
     if (!accessTier && (roleName === "caller" || roleName === "manager" || roleName === "admin")) {
       accessTier = roleName;
     }
-    return NextResponse.json({
+    const res = NextResponse.json({
       profile: {
         id: user.id,
         full_name: row?.full_name ?? profile?.full_name ?? null,
@@ -75,6 +75,9 @@ export async function GET() {
         permissions,
       },
     });
+    // Permissions/role rarely change mid-session — allow short private cache.
+    res.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=60");
+    return res;
   } catch (e) {
     console.error("[api/profile GET]", e);
     return nextJsonError();

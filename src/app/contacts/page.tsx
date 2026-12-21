@@ -79,6 +79,7 @@ import { CONTACTS_SEARCH_FRESH_KEY, markSearchFreshIntent } from "@/lib/search-s
 import { ListDisplayControl } from "@/components/lists/list-display-control";
 import { useOptionalListDisplayPrefs } from "@/components/providers/list-display-provider";
 import { DEFAULT_LIST_DISPLAY_PREFS } from "@/lib/list-display-prefs";
+import { useDebounce } from "@/hooks/use-debounce";
 
 const CONTACTS_LIST_CLIENT_TTL_MS = 30_000;
 const CONTACTS_META_CLIENT_TTL_MS = 60_000;
@@ -830,6 +831,7 @@ function ContactsPage() {
   const searchParams = useSearchParams();
   const [f, setF] = useState<ContactListFilters>(getDefaultContactFilters);
   const [searchInput, setSearchInput] = useState(() => getDefaultContactFilters().search);
+  const debouncedSearch = useDebounce(searchInput, SEARCH_DEBOUNCE_MS);
   const [ageGroup, setAgeGroup] = useState<string>("");
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -937,14 +939,11 @@ function ContactsPage() {
     setAgeGroup(nextAgeGroup);
   }, [f.age_min, f.age_max]);
 
-  // Debounce name/free-text search so we do not refetch on every keystroke.
+  // Debounced name/free-text search — avoid refetch on every keystroke.
   useEffect(() => {
-    if (searchInput === f.search) return;
-    const t = window.setTimeout(() => {
-      patch({ search: searchInput });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(t);
-  }, [searchInput, f.search, patch]);
+    if (debouncedSearch === f.search) return;
+    patch({ search: debouncedSearch });
+  }, [debouncedSearch, f.search, patch]);
 
   useEffect(() => {
     if (!listLoading) {

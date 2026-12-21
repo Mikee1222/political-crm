@@ -373,36 +373,33 @@ export default function DashboardPage() {
         }
       }
 
-      // Always refetch in background (or as primary load).
-      const fastP = fetchJsonWithTimeout<unknown>(
-        "/api/dashboard/widgets?scope=fast",
-        {},
+      // One HTTP round-trip (server fans out to loaders after a single auth).
+      type ApiBundle = {
+        dashboard?: unknown;
+        briefing?: unknown;
+        activity?: unknown;
+        widgetsFast?: unknown;
+        widgetsGroups?: { groups?: DashboardWidgetsData["groups"] };
+      };
+      const api = await fetchJsonWithTimeout<ApiBundle | null>(
+        "/api/dashboard/bundle",
+        null,
         CLIENT_FETCH_TIMEOUT_MS,
       );
-      const dashP = fetchJsonWithTimeout<unknown>("/api/dashboard", {}, CLIENT_FETCH_TIMEOUT_MS);
-      const briefP = fetchJsonWithTimeout<unknown>("/api/briefing/today", {}, CLIENT_FETCH_TIMEOUT_MS);
-      const actP = fetchJsonWithTimeout<unknown>("/api/activity/recent", {}, CLIENT_FETCH_TIMEOUT_MS);
-      const groupsP = fetchJsonWithTimeout<{ groups?: DashboardWidgetsData["groups"] }>(
-        "/api/dashboard/widgets?scope=groups",
-        {},
-        CLIENT_FETCH_TIMEOUT_MS,
-      );
-
-      const wFast = await fastP;
       if (cancelled) return;
-      setWidgets(parseWidgets(wFast));
+
+      const d = api?.dashboard;
+      const b = api?.briefing;
+      const a = api?.activity;
+      const wFast = api?.widgetsFast;
+      const groups = Array.isArray(api?.widgetsGroups?.groups) ? api.widgetsGroups.groups : [];
+
+      setWidgets({ ...parseWidgets(wFast), groups });
       setReady(true);
-      console.log(`[dashboard] fast widgets paint ${elapsed()}ms`);
-
-      const [d, b, a, g] = await Promise.all([dashP, briefP, actP, groupsP]);
-      if (cancelled) return;
-
       setData(parseDashboard(d));
       setMetricsReady(true);
       setBriefing(parseBriefing(b));
       setActs(parseActs(a));
-      const groups = Array.isArray(g?.groups) ? g.groups : [];
-      setWidgets((prev) => ({ ...prev, groups }));
       setGroupsLoading(false);
 
       const fullWidgets = { ...parseWidgets(wFast), groups };
@@ -413,7 +410,7 @@ export default function DashboardPage() {
       } catch {
         /* ignore quota */
       }
-      console.log(`[dashboard] full load ${elapsed()}ms`);
+      console.log(`[dashboard] bundle load ${elapsed()}ms`);
     })();
     return () => {
       cancelled = true;
