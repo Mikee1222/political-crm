@@ -7,6 +7,8 @@ import { requestCardStatusStyle } from "@/lib/request-status-card-style";
 import type { RequestStatusColorsMap } from "@/lib/request-status-colors";
 import { getRequestStatusBadgeClasses, normalizeRequestStatus } from "@/lib/request-statuses";
 import { cn } from "@/lib/utils";
+import { useOptionalListDisplayPrefs } from "@/components/providers/list-display-provider";
+import { DEFAULT_LIST_DISPLAY_PREFS } from "@/lib/list-display-prefs";
 
 export type RequestSearchResult = {
   id: string;
@@ -45,10 +47,12 @@ export function RequestSearchResultCard({
 }) {
   const { colors: fetchedColors } = useRequestStatusColors();
   const resolveName = useResolveAuthorName();
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   const statusColors = statusColorsProp ?? fetchedColors;
   const status = normalizeRequestStatus(r.status);
   const badge = getRequestStatusBadgeClasses(status);
   const cardStyle = requestCardStatusStyle(status, statusColors);
+  const phone = r.contacts?.phone?.trim();
 
   return (
     <div
@@ -61,7 +65,7 @@ export function RequestSearchResultCard({
           onNavigate();
         }
       }}
-      className="group/request-card relative flex w-full min-w-0 cursor-pointer gap-3 border-b border-[var(--border)] bg-[var(--bg-card)] px-3 py-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors duration-200 first:rounded-t-xl last:rounded-b-xl last:border-b-0 hover:bg-[color-mix(in_srgb,var(--accent)_5%,var(--bg-elevated))] active:bg-[color-mix(in_srgb,var(--accent)_8%,var(--bg-elevated))] sm:px-4 sm:py-3"
+      className="crm-list-row group/request-card relative cursor-pointer border-b border-[var(--border)] bg-[var(--bg-card)] px-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)] first:rounded-t-xl last:rounded-b-xl last:border-b-0 hover:bg-[color-mix(in_srgb,var(--accent)_5%,var(--bg-elevated))] active:bg-[color-mix(in_srgb,var(--accent)_8%,var(--bg-elevated))] sm:px-4"
     >
       <div
         className="w-1 shrink-0 self-stretch rounded-full"
@@ -76,9 +80,9 @@ export function RequestSearchResultCard({
               <span className="font-mono text-[10px] text-[var(--text-muted)]">{r.request_code}</span>
             ) : null}
             {r.category?.trim() ? (
-              <div className="mt-0.5 truncate text-sm font-bold text-[var(--text-primary)]">{r.category}</div>
+              <div className="crm-list-title mt-0.5 max-lg:break-words lg:truncate">{r.category}</div>
             ) : (
-              <div className="mt-0.5 truncate text-sm font-bold text-[var(--text-primary)]">{r.title}</div>
+              <div className="crm-list-title mt-0.5 max-lg:break-words lg:truncate">{r.title}</div>
             )}
           </div>
           <span className={cn("inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold", badge)}>
@@ -87,17 +91,20 @@ export function RequestSearchResultCard({
         </div>
 
         {r.category?.trim() && r.title ? (
-          <p className="line-clamp-1 text-sm text-[var(--text-secondary)]">{r.title}</p>
+          <p className="crm-list-meta line-clamp-2 max-lg:whitespace-normal lg:line-clamp-1">{r.title}</p>
         ) : null}
 
-        <div className="text-sm text-[var(--text-secondary)]">{contactLabel(r.contacts)}</div>
+        <div className="crm-list-meta">{contactLabel(r.contacts)}</div>
+        {display.showPhone && phone ? (
+          <div className="crm-list-meta font-mono text-[var(--text-muted)]">{phone}</div>
+        ) : null}
         {r.assigned_to?.trim() ? (
-          <div className="text-[11px] text-[var(--text-muted)]">{resolveName(r.assigned_to)}</div>
+          <div className="crm-list-meta text-[var(--text-muted)]">{resolveName(r.assigned_to)}</div>
         ) : null}
       </div>
 
       <div className="flex shrink-0 flex-col items-end justify-end self-stretch text-right">
-        <span className="text-[11px] text-[var(--text-muted)]">{formatDate(r.created_at)}</span>
+        <span className="crm-list-meta text-[var(--text-muted)]">{formatDate(r.created_at)}</span>
       </div>
     </div>
   );

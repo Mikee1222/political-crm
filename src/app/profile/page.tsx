@@ -7,6 +7,7 @@ import { fetchWithTimeout, CLIENT_FETCH_TIMEOUT_MS } from "@/lib/client-fetch";
 import { lux } from "@/lib/luxury-styles";
 import { PageHeader } from "@/components/ui/page-header";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { ListDisplayControl } from "@/components/lists/list-display-control";
 import { FormSubmitButton } from "@/components/ui/form-submit-button";
 import { HqSelect } from "@/components/ui/hq-select";
 import { useFormToast } from "@/contexts/form-toast-context";
@@ -354,6 +355,8 @@ export default function ProfilePage() {
           </FormSubmitButton>
         </div>,
       )}
+
+      {sectionCard("Εμφάνιση λιστών", <ListDisplayControl inline />)}
 
       {sectionCard(
         "Προτιμήσεις",

@@ -29,6 +29,8 @@ import { lux } from "@/lib/luxury-styles";
 import { fetchJsonWithTimeout, CLIENT_FETCH_TIMEOUT_MS } from "@/lib/safe-json-fetch";
 import { useProfile } from "@/contexts/profile-context";
 import { PageHeader } from "@/components/ui/page-header";
+import { useOptionalListDisplayPrefs } from "@/components/providers/list-display-provider";
+import { DEFAULT_LIST_DISPLAY_PREFS } from "@/lib/list-display-prefs";
 import { useCountUp } from "@/hooks/use-count-up";
 import { MetricSparkline } from "@/components/ui/metric-sparkline";
 import { PwaInstallSteps } from "@/components/pwa-install-guide";
@@ -295,6 +297,7 @@ export default function DashboardPage() {
   const [briefing, setBriefing] = useState<Briefing>(EMPTY_BRIEF);
   const [acts, setActs] = useState<Act[]>([]);
   const [widgets, setWidgets] = useState<DashboardWidgetsData>(EMPTY_WIDGETS);
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   const [showInstallTutorial, setShowInstallTutorial] = useState(false);
 
   const setPageContext = alexPage?.setPageContext;
@@ -684,14 +687,14 @@ export default function DashboardPage() {
                     <li key={r.id}>
                       <Link
                         href={`/requests/${r.id}`}
-                        className="flex items-center justify-between gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
+                        className="crm-list-row justify-between rounded-lg px-2 hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          <p className="crm-list-title truncate font-medium">
                             {r.request_code ? `${r.request_code} · ` : ""}
                             {r.title ?? "—"}
                           </p>
-                          <p className="text-[11px] text-[var(--text-muted)]">{r.status ?? "—"}</p>
+                          <p className="crm-list-meta text-[var(--text-muted)]">{r.status ?? "—"}</p>
                         </div>
                         <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] px-2 py-0.5 text-xs font-medium text-[var(--danger)]">
                           {days} ημ.
@@ -751,10 +754,10 @@ export default function DashboardPage() {
                   <li key={c.id}>
                     <Link
                       href={`/contacts/${c.id}`}
-                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-[var(--text-primary)] transition-colors hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
+                      className="crm-list-row rounded-lg px-2 hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
                     >
                       <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" aria-hidden />
-                      <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                      <span className="crm-list-title min-w-0 flex-1 truncate font-medium">{c.name}</span>
                     </Link>
                   </li>
                 ))}
@@ -776,12 +779,12 @@ export default function DashboardPage() {
                       <li key={c.id}>
                         <Link
                           href={`/contacts/${c.id}`}
-                          className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
+                          className="crm-list-row rounded-lg px-2 hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
                         >
                           <Cake className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" aria-hidden />
-                          <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">{name}</span>
-                          {age != null ? (
-                            <span className="shrink-0 text-xs text-[var(--text-muted)]">{age} ετών</span>
+                          <span className="crm-list-title min-w-0 flex-1 truncate font-medium">{name}</span>
+                          {display.showAge && age != null ? (
+                            <span className="crm-list-meta shrink-0 text-[var(--text-muted)]">{age} ετών</span>
                           ) : null}
                         </Link>
                       </li>
@@ -900,15 +903,17 @@ export default function DashboardPage() {
               return (
                 <li
                   key={item.id}
-                  className="hq-stagger-item border-b border-[var(--border)]/50 py-4 last:border-0 [animation:hq-stagger-fade_0.45s_ease_both]"
+                  className="hq-stagger-item border-b border-[var(--border)]/50 last:border-0 [animation:hq-stagger-fade_0.45s_ease_both]"
                   style={{ ["--stagger" as string]: String(i), ["--activity-dot" as string]: dot }}
                 >
-                  <div className="flex gap-3 pl-1">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-gradient-to-br from-[var(--accent-gold)]/30 to-[var(--accent-blue)]/30 text-xs font-bold text-foreground">
-                      {item.avatar}
-                    </div>
+                  <div className="crm-list-row pl-1">
+                    {display.showAvatar ? (
+                      <div className="crm-list-avatar flex items-center justify-center rounded-full border border-border bg-gradient-to-br from-[var(--accent-gold)]/30 to-[var(--accent-blue)]/30 text-xs font-bold text-foreground">
+                        {item.avatar}
+                      </div>
+                    ) : null}
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm leading-[1.6] text-[var(--text-primary)]">
+                      <p className="crm-list-title font-normal leading-[1.6]">
                         {item.text}
                         {item.timeAgo ? <span className="text-[var(--text-subtitle)]"> — {item.timeAgo}</span> : null}
                       </p>

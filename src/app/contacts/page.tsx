@@ -76,6 +76,9 @@ import {
 import { getMunicipalitiesCached } from "@/lib/geo-lists-cache";
 import { SearchResultsOverlay } from "@/components/search/search-results-overlay";
 import { CONTACTS_SEARCH_FRESH_KEY, markSearchFreshIntent } from "@/lib/search-session-state";
+import { ListDisplayControl } from "@/components/lists/list-display-control";
+import { useOptionalListDisplayPrefs } from "@/components/providers/list-display-provider";
+import { DEFAULT_LIST_DISPLAY_PREFS } from "@/lib/list-display-prefs";
 
 const CONTACTS_LIST_CLIENT_TTL_MS = 30_000;
 const CONTACTS_META_CLIENT_TTL_MS = 60_000;
@@ -113,7 +116,7 @@ function ContactGroupBadge({ c }: { c: Contact }) {
   if (!c.contact_groups && total === 0) return null;
   const extra = total > 1 ? total - 1 : 0;
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1 break-words">
       {c.contact_groups ? (
         <span
           className={`${GROUP_CHIP_CLASS} inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[10px] font-semibold`}
@@ -143,7 +146,7 @@ function ContactAgeInline({ c }: { c: Pick<Contact, "birthday" | "age"> }) {
   return (
     <span
       className={
-        "inline-flex items-center gap-1 text-[11px] " +
+        "crm-list-meta inline-flex items-center gap-1 " +
         (isToday ? "font-semibold text-[var(--accent-gold)]" : isSoon ? "text-[var(--warning)]" : "text-[var(--text-muted)]")
       }
     >
@@ -275,15 +278,18 @@ function ContactDesktopRowCard({
   onOpenInTab: () => void;
   tourHighlight?: boolean;
 }) {
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
+  const showGroupBadge = display.showGroups && Boolean(c.contact_groups || (c.group_count ?? 0) > 0);
+  const fatherName = display.showFather ? c.father_name?.trim() : "";
   const tel = contactTelHref(c);
   const nameDay = formatNameDayGreek(c.name_day);
   const nameDayGold = isNameDayTodayOrThisWeek(c.name_day);
   const initials = `${(c.first_name[0] ?? "?").toUpperCase()}${(c.last_name[0] ?? "?").toUpperCase()}`;
   const avatarBg = avatarGradientStyle(c.first_name, c.last_name);
   const muniPillClass =
-    "inline-flex max-w-full truncate rounded-full border px-2.5 py-0.5 text-[11px] border-[color-mix(in_srgb,var(--accent-blue-bright)_38%,var(--border))] bg-[color-mix(in_srgb,var(--accent-blue-bright)_14%,var(--bg-elevated))] text-[var(--accent-blue)]";
+    "crm-list-meta inline-flex max-w-full truncate rounded-full border px-2.5 py-0.5 border-[color-mix(in_srgb,var(--accent-blue-bright)_38%,var(--border))] bg-[color-mix(in_srgb,var(--accent-blue-bright)_14%,var(--bg-elevated))] text-[var(--accent-blue)]";
   const rosePillClass =
-    "inline-flex items-center gap-0.5 rounded-full border px-2.5 py-0.5 text-[11px] border-[color-mix(in_srgb,var(--danger)_28%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_11%,var(--bg-elevated))] text-[color-mix(in_srgb,var(--danger)_82%,var(--text-primary))]";
+    "crm-list-meta inline-flex items-center gap-0.5 rounded-full border px-2.5 py-0.5 border-[color-mix(in_srgb,var(--danger)_28%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_11%,var(--bg-elevated))] text-[color-mix(in_srgb,var(--danger)_82%,var(--text-primary))]";
 
   return (
     <div
@@ -312,7 +318,7 @@ function ContactDesktopRowCard({
       }}
       className="group/contact-card relative flex w-full min-w-0 cursor-pointer items-stretch overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-card)] shadow-[var(--card-shadow)] backdrop-blur-md transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-px hover:border-[color-mix(in_srgb,var(--accent-gold)_48%,var(--border))] hover:shadow-[var(--card-shadow-hover)]"
     >
-      <div className="flex shrink-0 items-start pt-4 pl-3" onClick={(e) => e.stopPropagation()}>
+      <div className="flex shrink-0 items-start pt-[calc(var(--list-row-py)+4px)] pl-3" onClick={(e) => e.stopPropagation()}>
         <input
           type="checkbox"
           checked={selected}
@@ -322,15 +328,16 @@ function ContactDesktopRowCard({
         />
       </div>
       <div
-        className="mt-3 mb-3 w-[3px] shrink-0 self-stretch rounded-full transition-[box-shadow] duration-200 group-hover/contact-card:[box-shadow:0_0_18px_2px_color-mix(in_srgb,var(--accent-gold)_50%,transparent)]"
+        className="my-[var(--list-row-py)] w-[3px] shrink-0 self-stretch rounded-full transition-[box-shadow] duration-200 group-hover/contact-card:[box-shadow:0_0_18px_2px_color-mix(in_srgb,var(--accent-gold)_50%,transparent)]"
         style={callStatusAccentStyle(c.call_status)}
         title={callStatusLabel(c.call_status)}
         aria-hidden
       />
-      <div className="flex min-w-0 flex-1 items-start gap-3 py-3 pl-2 pr-2">
-        <div className="relative h-11 w-11 shrink-0">
+      <div className="crm-list-row flex-1 items-start pl-2 pr-2">
+        {display.showAvatar ? (
+        <div className="crm-list-avatar relative">
           <div
-            className="flex h-11 w-11 items-center justify-center rounded-full text-[13px] font-bold shadow-[inset_0_1px_0_color-mix(in_srgb,var(--text-primary)_12%,transparent)] ring-0 ring-offset-2 ring-offset-[var(--bg-card)] transition-[box-shadow] duration-200 group-hover/contact-card:ring-2 group-hover/contact-card:ring-[color-mix(in_srgb,var(--accent-gold)_45%,transparent)]"
+            className="flex h-full w-full items-center justify-center rounded-full text-[13px] font-bold shadow-[inset_0_1px_0_color-mix(in_srgb,var(--text-primary)_12%,transparent)] ring-0 ring-offset-2 ring-offset-[var(--bg-card)] transition-[box-shadow] duration-200 group-hover/contact-card:ring-2 group-hover/contact-card:ring-[color-mix(in_srgb,var(--accent-gold)_45%,transparent)]"
             style={{ ...avatarBg, color: "var(--text-primary)" }}
           >
             {initials}
@@ -342,15 +349,16 @@ function ContactDesktopRowCard({
             aria-hidden
           />
         </div>
+        ) : null}
         <div className="min-w-0 flex-1">
           <ContactStatusBadges contact={c} size="xs" className="mb-1.5" />
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span
               className="h-1.5 w-1.5 shrink-0 rounded-full"
               style={priorityDotStyle(c.priority)}
               title={c.priority === "High" ? "Υψηλή" : c.priority === "Low" ? "Χαμηλή" : "Μεσαία"}
             />
-            <span className="min-w-0 truncate text-[15px] font-bold tracking-tight text-[var(--text-primary)]">
+            <span className="crm-list-title min-w-0 break-words tracking-tight lg:truncate">
               {c.first_name} {c.last_name}
             </span>
           </div>
@@ -362,7 +370,9 @@ function ContactDesktopRowCard({
             </div>
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            {c.municipality?.trim() ? <span className={muniPillClass}>{c.municipality}</span> : null}
+            {display.showMunicipality && c.municipality?.trim() ? (
+              <span className={muniPillClass}>{c.municipality}</span>
+            ) : null}
             {nameDay ? (
               <span
                 className={
@@ -374,29 +384,31 @@ function ContactDesktopRowCard({
                 {nameDay}
               </span>
             ) : null}
-            <ContactAgeInline c={c} />
+            {display.showAge ? <ContactAgeInline c={c} /> : null}
           </div>
-          {(c.contact_groups || (c.group_count ?? 0) > 0 || c.father_name?.trim()) && (
-            <div className="mt-1.5 line-clamp-1 text-[11px] text-[var(--text-muted)]">
-              <ContactGroupBadge c={c} />
-              {(c.contact_groups || (c.group_count ?? 0) > 0) && c.father_name?.trim() ? <span> · </span> : null}
-              {c.father_name?.trim() ? <span>{c.father_name}</span> : null}
+          {(showGroupBadge || fatherName) && (
+            <div className="crm-list-meta mt-1.5 line-clamp-1 text-[var(--text-muted)]">
+              {showGroupBadge ? <ContactGroupBadge c={c} /> : null}
+              {showGroupBadge && fatherName ? <span> · </span> : null}
+              {fatherName ? <span>{fatherName}</span> : null}
             </div>
           )}
         </div>
       </div>
       <div
-        className="flex w-[9.5rem] shrink-0 flex-col items-end justify-center gap-2 border-l border-[var(--border)] py-3 pr-3 pl-2"
+        className="flex w-[9.5rem] shrink-0 flex-col items-end justify-center gap-2 border-l border-[var(--border)] py-[var(--list-row-py)] pr-3 pl-2"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-full text-right font-mono text-sm text-[var(--text-secondary)]">
-          <div className="truncate" title={c.phone ?? undefined}>
-            {c.phone || "—"}
+        {display.showPhone ? (
+          <div className="crm-list-meta w-full text-right font-mono">
+            <div className="truncate" title={c.phone ?? undefined}>
+              {c.phone || "—"}
+            </div>
+            {c.phone2?.trim() ? (
+              <div className="truncate text-[var(--text-muted)]">{c.phone2}</div>
+            ) : null}
           </div>
-          {c.phone2?.trim() ? (
-            <div className="truncate text-[11px] text-[var(--text-muted)]">{c.phone2}</div>
-          ) : null}
-        </div>
+        ) : null}
         <div className="flex items-center gap-1.5 opacity-0 transition-opacity duration-200 group-hover/contact-card:opacity-100">
           {tel ? (
             <a
@@ -486,6 +498,7 @@ function ContactSwipeCard({
   onToggleSelected?: () => void;
   onEnterSelectMode?: () => void;
 }) {
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   const tel = contactTelHref(c);
   const pr = c.priority ?? "Medium";
   const pageCtx = useOptionalAlexandraPageContact();
@@ -610,7 +623,7 @@ function ContactSwipeCard({
       <div
         role="button"
         tabIndex={0}
-        className="hq-card-tap-feedback relative z-20 flex min-h-[6.5rem] w-full min-w-0 cursor-pointer items-stretch border border-[var(--border)] bg-[var(--bg-card)]/95 backdrop-blur-md transition-[transform,box-shadow] duration-200 ease-out max-md:active:shadow-md"
+        className="hq-card-tap-feedback relative z-20 flex w-full min-w-0 cursor-pointer items-stretch border border-[var(--border)] bg-[var(--bg-card)]/95 backdrop-blur-md transition-[transform,box-shadow] duration-200 ease-out max-md:active:shadow-md"
         style={{
           transform: `translate3d(${tx}px,0,0)`,
           transition: touching ? "none" : "transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1)",
@@ -695,15 +708,16 @@ function ContactSwipeCard({
             </div>
           ) : null}
           <div
-            className="my-4 ml-1 w-[3px] shrink-0 self-stretch rounded-full"
+            className="my-[var(--list-row-py)] ml-1 w-[3px] shrink-0 self-stretch rounded-full"
             style={callStatusAccentStyle(c.call_status)}
             title={callStatusLabel(c.call_status)}
             aria-hidden
           />
-          <div className="flex min-w-0 flex-1 items-center gap-3 p-4 pl-2 pr-2">
-            <div className="relative shrink-0">
+          <div className="crm-list-row flex-1 pl-2 pr-2">
+            {display.showAvatar ? (
+            <div className="crm-list-avatar relative">
               <div
-                className="flex h-12 w-12 items-center justify-center rounded-full text-base font-bold shadow-[inset_0_1px_0_color-mix(in_srgb,var(--text-primary)_10%,transparent)]"
+                className="flex h-full w-full items-center justify-center rounded-full text-base font-bold shadow-[inset_0_1px_0_color-mix(in_srgb,var(--text-primary)_10%,transparent)]"
                 style={{ ...avatarMStyle, color: "var(--text-primary)" }}
               >
                 {initialsM}
@@ -715,14 +729,15 @@ function ContactSwipeCard({
                 aria-hidden
               />
             </div>
+            ) : null}
             <div className="min-w-0 flex-1 pr-1">
-              <p className="flex flex-wrap items-center gap-1.5">
+              <p className="flex min-w-0 items-center gap-1.5">
                 <span
                   className="h-2 w-2 shrink-0 rounded-full"
                   style={priorityDotStyle(c.priority)}
                   title={pr === "High" ? "Υψηλή" : pr === "Low" ? "Χαμηλή" : "Μεσαία"}
                 />
-                <span className="min-w-0 text-base font-bold tracking-tight text-[var(--text-primary)]">
+                <span className="crm-list-title min-w-0 break-words tracking-tight">
                   {c.first_name} {c.last_name}
                 </span>
                 {c.contact_code ? (
@@ -731,28 +746,28 @@ function ContactSwipeCard({
                   </span>
                 ) : null}
               </p>
-              <p className="mt-0.5 font-mono text-sm text-[var(--text-secondary)]">
-                <span className="block">{c.phone || "—"}</span>
-                {c.municipality?.trim() ? (
-                  <span className="mt-1 inline-block max-w-full truncate text-[13px] text-[var(--text-muted)]">{c.municipality}</span>
+              <div className="crm-list-meta mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
+                {display.showPhone ? <span className="font-mono">{c.phone || "—"}</span> : null}
+                {display.showMunicipality && c.municipality?.trim() ? (
+                  <span className="max-w-full truncate text-[var(--text-muted)]">{c.municipality}</span>
                 ) : null}
-              </p>
-              {(nd || c.birthday || c.age != null) ? (
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  {nd ? (
-                    <span
-                      className={
-                        "inline-flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] " +
-                        (ndGold ? "ring-1 ring-[color-mix(in_srgb,var(--accent-gold)_48%,transparent)]" : "")
-                      }
-                    >
-                      <Cake className="h-3 w-3 shrink-0" aria-hidden />
-                      {nd}
-                    </span>
-                  ) : null}
-                  <ContactAgeInline c={c} />
-                </div>
-              ) : null}
+                {display.showAge ? <ContactAgeInline c={c} /> : null}
+                {display.showFather && c.father_name?.trim() ? (
+                  <span className="max-w-full break-words text-[var(--text-muted)]">{c.father_name}</span>
+                ) : null}
+                {display.showGroups ? <ContactGroupBadge c={c} /> : null}
+                {nd ? (
+                  <span
+                    className={
+                      "crm-list-meta inline-flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg-elevated)] px-2 py-0.5 " +
+                      (ndGold ? "ring-1 ring-[color-mix(in_srgb,var(--accent-gold)_48%,transparent)]" : "")
+                    }
+                  >
+                    <Cake className="h-3 w-3 shrink-0" aria-hidden />
+                    {nd}
+                  </span>
+                ) : null}
+              </div>
             </div>
             {tel ? (
               <a
@@ -796,6 +811,7 @@ function contactDisplayName(c: Contact): string {
 
 function ContactsPage() {
   const { profile } = useProfile();
+  const showPhoneColumn = (useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS).showPhone;
   const pageCtx = useOptionalAlexandraPageContact();
   const canCreate = can(profile, "contacts_create");
   const canImportContacts = can(profile, "contacts_import");
@@ -1464,6 +1480,11 @@ function ContactsPage() {
         </div>
       </div>
 
+      {/* Outside PageHeader / filter card: both clip overflow, which would cut off the popover. */}
+      <div className="relative z-30 flex justify-end">
+        <ListDisplayControl compactOnMobile />
+      </div>
+
       {listLoading && contacts.length === 0 ? (
         <ContactsMobileSkeleton />
       ) : contacts.length > 0 ? (
@@ -1563,7 +1584,12 @@ function ContactsPage() {
             Επαφή
             <ArrowUpDown className="h-3 w-3 opacity-0 transition-opacity duration-200 group-hover:opacity-50" aria-hidden />
           </div>
-          <div className="group hidden w-[9.5rem] shrink-0 cursor-default items-center justify-end gap-1.5 border-l border-[var(--border)] pl-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-table-header)] transition-colors duration-200 hover:text-[var(--accent-gold)] sm:flex">
+          <div
+            className={cn(
+              "group hidden w-[9.5rem] shrink-0 cursor-default items-center justify-end gap-1.5 border-l border-[var(--border)] pl-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-table-header)] transition-colors duration-200 hover:text-[var(--accent-gold)] sm:flex",
+              !showPhoneColumn && "invisible",
+            )}
+          >
             Τηλέφωνο
             <ArrowUpDown className="h-3 w-3 opacity-0 transition-opacity duration-200 group-hover:opacity-50" aria-hidden />
           </div>

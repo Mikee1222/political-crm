@@ -16,6 +16,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ListDisplayControl } from "@/components/lists/list-display-control";
+import { useOptionalListDisplayPrefs } from "@/components/providers/list-display-provider";
+import { DEFAULT_LIST_DISPLAY_PREFS } from "@/lib/list-display-prefs";
 import { fetchWithTimeout } from "@/lib/client-fetch";
 import { lux } from "@/lib/luxury-styles";
 import { cn } from "@/lib/utils";
@@ -528,7 +531,7 @@ export default function DataToolsPage() {
             <section
               key={id}
               className={cn(
-                "overflow-hidden rounded-2xl border bg-[var(--bg-card)] shadow-[0_12px_40px_rgba(0,0,0,0.28)] transition",
+                "rounded-2xl border bg-[var(--bg-card)] shadow-[0_12px_40px_rgba(0,0,0,0.28)] transition",
                 open ? "border-[#C9A84C]/45" : "border-[var(--border)]",
               )}
             >
@@ -572,6 +575,7 @@ export default function DataToolsPage() {
                         >
                           {resultsOpen.dup ? "Σύμπτυξη" : "Προβολή αποτελεσμάτων"}
                         </button>
+                        <ListDisplayControl compactOnMobile className="ml-auto" />
                       </div>
                       {scanning && (
                         <ProgressBanner text={scanProgress ?? "Σάρωση σε εξέλιξη…"} />
@@ -699,6 +703,7 @@ export default function DataToolsPage() {
                         >
                           {resultsOpen.phone ? "Σύμπτυξη" : "Προβολή αποτελεσμάτων"}
                         </button>
+                        <ListDisplayControl compactOnMobile className="ml-auto" />
                       </div>
                       {phoneLoading && <ProgressBanner text="Έλεγχος τηλεφώνων σε ~70k επαφές…" />}
                       {resultsOpen.phone && phoneAudit && (
@@ -749,6 +754,7 @@ export default function DataToolsPage() {
                         >
                           {resultsOpen.predict ? "Σύμπτυξη" : "Προβολή αποτελεσμάτων"}
                         </button>
+                        <ListDisplayControl compactOnMobile className="ml-auto" />
                       </div>
                       {predLoading && <ProgressBanner text="Υπολογισμός σκορ πειθούς…" />}
                       {resultsOpen.predict && (
@@ -1257,14 +1263,22 @@ function PhoneRow({
   onToggle: () => void;
   hint?: string;
 }) {
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   const editHref =
     issue === "missing"
       ? `/contacts/${contact.id}?edit=phone`
       : `/contacts/${contact.id}?edit=phone`;
+  const details = [
+    display.showPhone ? contact.phone || "Χωρίς τηλέφωνο" : null,
+    display.showMunicipality ? contact.municipality ?? "—" : null,
+    hint,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div
       className={cn(
-        "flex items-start gap-3 rounded-xl border p-3",
+        "crm-list-row !items-start rounded-xl border px-3",
         selected
           ? "border-[var(--accent-gold)] bg-[color-mix(in_srgb,var(--accent-gold)_8%,var(--bg-card))]"
           : "border-border bg-card",
@@ -1274,14 +1288,11 @@ function PhoneRow({
       <div className="min-w-0 flex-1">
         <Link
           href={`/contacts/${contact.id}`}
-          className="text-sm font-semibold text-[#E8C96B] underline-offset-2 hover:underline"
+          className="crm-list-title font-semibold text-[#E8C96B] underline-offset-2 hover:underline"
         >
           {contact.first_name} {contact.last_name}
         </Link>
-        <div className="mt-0.5 text-xs text-muted-foreground">
-          {contact.phone || "Χωρίς τηλέφωνο"} · {contact.municipality ?? "—"}
-          {hint ? ` · ${hint}` : ""}
-        </div>
+        {details ? <div className="crm-list-meta mt-0.5 text-muted-foreground">{details}</div> : null}
       </div>
       <Link href={editHref} className={lux.btnSecondary + " !py-1.5 !text-xs shrink-0"}>
         Διόρθωση
@@ -1311,6 +1322,7 @@ function PredictResults({
   onClear: () => void;
   bulkDeleting: boolean;
 }) {
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   if (list === null) {
     return <p className="text-sm text-[var(--text-muted)]">Πατήστε δημιουργία ή φόρτωση.</p>;
   }
@@ -1333,19 +1345,19 @@ function PredictResults({
           <li key={row.contact_id}>
             <div
               className={cn(
-                "rounded-xl border p-3 text-sm",
+                "crm-list-row !items-start rounded-xl border px-3",
                 selected.has(row.contact_id)
                   ? "border-[var(--accent-gold)] bg-[color-mix(in_srgb,var(--accent-gold)_8%,var(--bg-card))]"
                   : "border-border bg-card",
               )}
             >
-              <div className="flex items-start gap-3">
+              <div className="flex w-full min-w-0 items-start gap-[var(--list-row-gap)]">
                 <CheckboxMark checked={selected.has(row.contact_id)} onToggle={() => onToggle(row.contact_id)} />
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Link
                       href={`/contacts/${row.contact_id}`}
-                      className="font-medium text-[#E8C96B] underline-offset-2 hover:underline"
+                      className="crm-list-title font-medium text-[#E8C96B] underline-offset-2 hover:underline"
                     >
                       #{row.rank} {row.first_name} {row.last_name}
                     </Link>
@@ -1367,7 +1379,7 @@ function PredictResults({
                       </span>
                     ))}
                   </div>
-                  <p className="font-mono text-xs text-[var(--text-secondary)]">{row.phone ?? "—"}</p>
+                  {display.showPhone ? <p className="crm-list-meta font-mono">{row.phone ?? "—"}</p> : null}
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -1517,10 +1529,11 @@ function DupContactPick({
   selected: boolean;
   onToggle: () => void;
 }) {
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   return (
     <div
       className={cn(
-        "flex items-start gap-3 rounded-lg border p-3 text-sm",
+        "crm-list-row !items-start rounded-lg border px-3",
         selected
           ? "border-[var(--accent-gold)] bg-[color-mix(in_srgb,var(--accent-gold)_8%,transparent)]"
           : "border-[var(--border)] bg-[var(--bg-card)]/50",
@@ -1530,13 +1543,13 @@ function DupContactPick({
       <div className="min-w-0 flex-1">
         <Link
           href={`/contacts/${c.id}`}
-          className="font-semibold text-[#E8C96B] underline-offset-2 hover:underline"
+          className="crm-list-title font-semibold text-[#E8C96B] underline-offset-2 hover:underline"
         >
           {c.first_name} {c.last_name}
         </Link>
-        <p className="mt-1 font-mono text-[var(--text-secondary)]">{c.phone ?? "—"}</p>
-        <p className="text-[var(--text-secondary)]">Περιοχή: {c.area ?? "—"}</p>
-        <p className="text-[var(--text-secondary)]">Δήμος: {c.municipality ?? "—"}</p>
+        {display.showPhone ? <p className="crm-list-meta mt-1 font-mono">{c.phone ?? "—"}</p> : null}
+        <p className="crm-list-meta">Περιοχή: {c.area ?? "—"}</p>
+        {display.showMunicipality ? <p className="crm-list-meta">Δήμος: {c.municipality ?? "—"}</p> : null}
       </div>
       <Link
         href={`/contacts/${c.id}`}

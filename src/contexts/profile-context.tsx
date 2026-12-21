@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
 import { fetchWithTimeout, CLIENT_FETCH_TIMEOUT_MS } from "@/lib/client-fetch";
 import type { Role } from "@/lib/roles";
+import type { UiPrefs } from "@/lib/list-display-prefs";
 import type { UserPreferences } from "@/lib/user-preferences";
 
 export type Profile = {
@@ -20,6 +21,8 @@ export type Profile = {
   avatar_url?: string | null;
   theme?: "dark" | "light" | string;
   preferences?: UserPreferences;
+  /** Display / shell UI prefs (list density, etc.). */
+  ui_prefs?: UiPrefs;
   /** Allowed permission keys for this user's role (from `role_permissions`). */
   permissions?: Record<string, boolean>;
 };

@@ -50,6 +50,9 @@ import { useResolveAuthorName } from "@/contexts/staff-aliases-context";
 import { getClientTtlCache, setClientTtlCache } from "@/lib/ttl-cache";
 import { SearchResultsOverlay } from "@/components/search/search-results-overlay";
 import { markSearchFreshIntent, REQUESTS_SEARCH_FRESH_KEY } from "@/lib/search-session-state";
+import { ListDisplayControl } from "@/components/lists/list-display-control";
+import { useOptionalListDisplayPrefs } from "@/components/providers/list-display-provider";
+import { DEFAULT_LIST_DISPLAY_PREFS } from "@/lib/list-display-prefs";
 
 const SEARCH_DEBOUNCE_MS = 300;
 const SLOW_SEARCH_MS = 500;
@@ -523,6 +526,11 @@ export default function RequestsPage() {
         </div>
       </div>
 
+      {/* Outside PageHeader / filter card: both clip overflow, which would cut off the popover. */}
+      <div className="relative z-30 flex justify-end">
+        <ListDisplayControl compactOnMobile />
+      </div>
+
       {listLoading && rows.length === 0 ? (
         <RequestsMobileSkeleton />
       ) : rows.length === 0 ? (
@@ -693,6 +701,7 @@ function RequestCard({
   onEdit: () => void;
   onQuickComplete: (id: string) => Promise<void>;
 }) {
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   const { showToast } = useFormToast();
   const resolveName = useResolveAuthorName();
   const st = categoryStyle(r.category);
@@ -728,7 +737,7 @@ function RequestCard({
 
   return (
     <article
-      className={`hq-table-row-interactive group relative flex min-h-[180px] cursor-pointer flex-col gap-2 rounded-xl border border-[var(--border)] border-l-4 p-4 shadow-sm transition duration-200 hover:shadow-md ${st.left}`}
+      className={`hq-table-row-interactive group relative flex min-h-[calc(var(--list-min-row-h)*3.5)] cursor-pointer flex-col gap-[var(--list-row-gap)] rounded-xl border border-[var(--border)] border-l-4 px-4 py-[var(--list-row-py)] shadow-sm transition duration-200 hover:shadow-md ${st.left}`}
       style={{
         backgroundColor: cardStyle.backgroundColor,
         borderLeftColor: cardStyle.borderLeftColor,
@@ -736,12 +745,12 @@ function RequestCard({
       }}
       onClick={onOpen}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex min-h-10 items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 pr-24">
           <Icon className={CATEGORY_ICON_CLASS} aria-hidden />
-          <span className={`font-mono text-[11px] ${cardMuted}`}>{r.request_code ?? "—"}</span>
+          <span className={`crm-list-meta font-mono text-inherit ${cardMuted}`}>{r.request_code ?? "—"}</span>
         </div>
-        <div className="absolute right-3 top-3 flex items-center gap-1">
+        <div className="absolute right-3 top-[var(--list-row-py)] flex items-center gap-1">
           {isCompleted ? (
             <CheckCircle2
               className="h-7 w-7 shrink-0 fill-green-500 text-white shadow-[0_0_8px_2px_rgba(34,197,94,0.3)] sm:shadow-none"
@@ -809,13 +818,15 @@ function RequestCard({
           ) : null}
         </div>
       </div>
-      <h2 className="line-clamp-2 flex-1 text-base font-bold leading-snug">{r.title}</h2>
+      <h2 className="crm-list-title line-clamp-2 flex-1 break-words leading-snug text-inherit">{r.title}</h2>
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--accent-gold)] to-[#8b6914] text-xs font-bold text-white shadow-sm">
-            {contactInitials(r.contacts)}
-          </div>
-          <p className="truncate text-sm font-medium">
+          {display.showAvatar ? (
+            <div className="crm-list-avatar flex items-center justify-center rounded-full bg-gradient-to-br from-[var(--accent-gold)] to-[#8b6914] text-xs font-bold text-white shadow-sm">
+              {contactInitials(r.contacts)}
+            </div>
+          ) : null}
+          <p className="crm-list-meta min-w-0 break-words font-medium text-inherit lg:truncate">
             {r.contacts ? `${r.contacts.first_name} ${r.contacts.last_name}` : "—"}
           </p>
         </div>
@@ -825,9 +836,9 @@ function RequestCard({
         <RequestStatusBadge status={status} withDot />
         <PriorityPill p={r.priority} />
         {r.assigned_to?.trim() ? (
-          <span className={`text-[10px] ${cardMuted}`}>{resolveName(r.assigned_to)}</span>
+          <span className={`crm-list-meta text-inherit ${cardMuted}`}>{resolveName(r.assigned_to)}</span>
         ) : null}
-        <span className={`ml-auto text-[10px] ${cardMuted}`}>
+        <span className={`crm-list-meta ml-auto text-inherit ${cardMuted}`}>
           {r.created_at ? formatDateAthens(r.created_at) : ""}
         </span>
       </div>

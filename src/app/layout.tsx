@@ -13,6 +13,8 @@ import { TourProvider } from "@/contexts/tour-context";
 import { FormToastProvider } from "@/contexts/form-toast-context";
 import { ContactTabsProvider } from "@/contexts/contact-tabs-context";
 import { StaffAliasesProvider } from "@/contexts/staff-aliases-context";
+import { ListDisplayProvider } from "@/components/providers/list-display-provider";
+import { LIST_DISPLAY_PREFS_INIT_SCRIPT } from "@/lib/list-display-prefs";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -72,23 +74,28 @@ export default function RootLayout({
         <Script id="crm-theme-init" strategy="beforeInteractive">
           {`(function(){try{var t=localStorage.getItem('crm-theme');document.documentElement.setAttribute('data-theme',(t==='light'||t==='dark')?t:'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`}
         </Script>
+        <Script id="crm-list-prefs-init" strategy="beforeInteractive">
+          {LIST_DISPLAY_PREFS_INIT_SCRIPT}
+        </Script>
         <div className="crm-root flex min-h-screen min-h-[100dvh] w-full min-w-full max-w-none flex-1 flex-col overflow-x-hidden bg-[#080D1A]">
           <PwaServiceWorkerRegister />
           <ThemeProvider>
             <FormToastProvider>
               <ProfileProvider>
-                <ThemeProfileSync />
-                <AlexandraPageProvider>
-                  <TourProvider>
-                    <AlexandraChatProvider>
-                      <ContactTabsProvider>
-                        <StaffAliasesProvider>
-                          <AppFrame>{children}</AppFrame>
-                        </StaffAliasesProvider>
-                      </ContactTabsProvider>
-                    </AlexandraChatProvider>
-                  </TourProvider>
-                </AlexandraPageProvider>
+                <ListDisplayProvider>
+                  <ThemeProfileSync />
+                  <AlexandraPageProvider>
+                    <TourProvider>
+                      <AlexandraChatProvider>
+                        <ContactTabsProvider>
+                          <StaffAliasesProvider>
+                            <AppFrame>{children}</AppFrame>
+                          </StaffAliasesProvider>
+                        </ContactTabsProvider>
+                      </AlexandraChatProvider>
+                    </TourProvider>
+                  </AlexandraPageProvider>
+                </ListDisplayProvider>
               </ProfileProvider>
             </FormToastProvider>
           </ThemeProvider>

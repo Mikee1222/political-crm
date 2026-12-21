@@ -806,6 +806,8 @@ alter table public.profiles
   add column if not exists avatar_url text;
 alter table public.profiles
   add column if not exists preferences jsonb not null default '{}';
+alter table public.profiles
+  add column if not exists ui_prefs jsonb not null default '{}'::jsonb;
 
 -- Public avatars (path: {userId}/{filename})
 insert into storage.buckets (id, name, public) values ('avatars', 'avatars', true)

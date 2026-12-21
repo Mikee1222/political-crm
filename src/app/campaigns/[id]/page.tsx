@@ -50,6 +50,9 @@ import { formatDateTimeAthens } from "@/lib/date-format";
 import { lux } from "@/lib/luxury-styles";
 import { CenteredModal } from "@/components/ui/centered-modal";
 import { HqSelect } from "@/components/ui/hq-select";
+import { ListDisplayControl } from "@/components/lists/list-display-control";
+import { useOptionalListDisplayPrefs } from "@/components/providers/list-display-provider";
+import { DEFAULT_LIST_DISPLAY_PREFS } from "@/lib/list-display-prefs";
 import { useFormToast } from "@/contexts/form-toast-context";
 import {
   clampConcurrentLines,
@@ -358,6 +361,7 @@ export default function CampaignDetailPage() {
   const [noAnswerCount, setNoAnswerCount] = useState(0);
   const [lastRedialAt, setLastRedialAt] = useState<string | null>(null);
   const [redialBusy, setRedialBusy] = useState(false);
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   const autoDialRef = useRef(false);
   const dialingRef = useRef(false);
   const [editingName, setEditingName] = useState(false);
@@ -1469,8 +1473,8 @@ export default function CampaignDetailPage() {
       )}
 
       {data && c && (
-        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-card)] shadow-sm transition-shadow hover:shadow-md">
-          <div className="flex flex-col gap-3 border-b border-[var(--border)] bg-[var(--bg-elevated)]/40 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] shadow-sm transition-shadow hover:shadow-md">
+          <div className="flex flex-col gap-3 rounded-t-xl border-b border-[var(--border)] bg-[var(--bg-elevated)]/40 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
             <div>
               <h2 className="text-sm font-bold text-[var(--text-primary)]">Ανατεθειμένες επαφές</h2>
               <p className="text-[10px] text-[var(--text-secondary)]">
@@ -1502,14 +1506,15 @@ export default function CampaignDetailPage() {
                 <UserPlus className="h-4 w-4" />
                 Προσθήκη Επαφής
               </button>
+              <ListDisplayControl compactOnMobile className="self-end sm:self-auto" />
             </div>
           </div>
-          <div className="overflow-x-auto -mx-4 px-4">
+          <div className="overflow-x-auto rounded-b-xl">
             <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className={lux.tableHead + " border-b border-[var(--border)]"}>
                   <th className={`p-2 pl-3 sm:p-3 sm:pl-4 ${tableTh}`}>Επαφή</th>
-                  <th className={`p-2 sm:p-3 ${tableTh}`}>Αριθμοί</th>
+                  {display.showPhone ? <th className={`p-2 sm:p-3 ${tableTh}`}>Αριθμοί</th> : null}
                   <th className={`p-2 sm:p-3 ${tableTh}`}>Κατάσταση</th>
                   <th className={`p-2 sm:p-3 ${tableTh}`}>Κλήσεις</th>
                   <th className={`p-2 pr-3 text-right sm:p-3 sm:pr-4 ${tableTh}`}>Ενέργεια</th>
@@ -1518,7 +1523,7 @@ export default function CampaignDetailPage() {
               <tbody>
                 {sortedContacts.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-10 text-center">
+                    <td colSpan={display.showPhone ? 5 : 4} className="p-10 text-center">
                       <Users className="mx-auto mb-2 h-8 w-8 text-[var(--text-muted)]" />
                       <p className="text-sm text-[var(--text-secondary)]">
                         Καμία επαφή με αριθμό σε αυτή τη σελίδα.
@@ -1537,18 +1542,20 @@ export default function CampaignDetailPage() {
                           (idx % 2 === 1 ? "bg-[var(--bg-elevated)]/25" : "")
                         }
                       >
-                        <td className="p-2 pl-3 sm:p-3 sm:pl-4">
+                        <td className="py-[var(--list-row-py)] pl-3 pr-2 sm:pl-4 sm:pr-3">
                           <Link
-                            className="font-medium text-[var(--text-primary)] hover:text-[#C9A84C]"
+                            className="crm-list-title font-medium hover:text-[#C9A84C]"
                             href={`/contacts/${row.contact_id}`}
                           >
                             {n ? [n.first_name, n.last_name].filter(Boolean).join(" ") : "—"}
                           </Link>
                         </td>
-                        <td className="p-2 text-xs text-[var(--text-secondary)] sm:p-3">
-                          <PhoneStack contact={n} />
-                        </td>
-                        <td className="p-2 sm:p-3">
+                        {display.showPhone ? (
+                          <td className="crm-list-meta px-2 py-[var(--list-row-py)] sm:px-3">
+                            <PhoneStack contact={n} />
+                          </td>
+                        ) : null}
+                        <td className="px-2 py-[var(--list-row-py)] sm:px-3">
                           <span
                             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${campaignStatusBadgeClass(st?.tone ?? "slate")}`}
                           >
@@ -1556,12 +1563,12 @@ export default function CampaignDetailPage() {
                             {st?.label ?? "—"}
                           </span>
                         </td>
-                        <td className="p-2 tabular-nums text-xs text-[var(--text-secondary)] sm:p-3">
+                        <td className="crm-list-meta px-2 py-[var(--list-row-py)] tabular-nums sm:px-3">
                           {row.call_count === 0
                             ? "—"
                             : `${row.call_count} κλήσ${row.call_count === 1 ? "η" : "εις"}`}
                         </td>
-                        <td className="p-2 pr-3 text-right sm:p-3 sm:pr-4">
+                        <td className="py-[var(--list-row-py)] pl-2 pr-3 text-right sm:pl-3 sm:pr-4">
                           <button
                             type="button"
                             className="inline-flex items-center rounded-lg border-2 border-red-400 px-2.5 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/15 disabled:opacity-50 [data-theme='light']:border-red-600 [data-theme='light']:text-red-700 [data-theme='light']:hover:bg-red-50"
@@ -1658,7 +1665,7 @@ export default function CampaignDetailPage() {
                 <li key={row.id}>
                   <button
                     type="button"
-                    className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--bg-elevated)]"
+                    className="crm-list-row justify-between rounded-lg px-3 text-left hover:bg-[var(--bg-elevated)]"
                     onClick={async () => {
                       setErr(null);
                       const r = await fetchWithTimeout(`/api/campaigns/${id}/contacts`, {
@@ -1678,12 +1685,12 @@ export default function CampaignDetailPage() {
                       await load();
                     }}
                   >
-                    <span className="font-medium text-[var(--text-primary)]">
+                    <span className="crm-list-title min-w-0 font-medium">
                       {[row.first_name, row.last_name].filter(Boolean).join(" ")}
                     </span>
-                    <span className="shrink-0 font-mono text-xs text-[var(--text-secondary)]">
-                      {row.phone}
-                    </span>
+                    {display.showPhone ? (
+                      <span className="crm-list-meta shrink-0 font-mono">{row.phone}</span>
+                    ) : null}
                   </button>
                 </li>
               ))}
@@ -1752,7 +1759,7 @@ export default function CampaignDetailPage() {
               <thead>
                 <tr className="border-b border-[var(--border)] bg-[var(--bg-elevated)]/60">
                   <th className={`p-2 pl-3 sm:p-3 sm:pl-4 ${tableTh}`}>Επαφή</th>
-                  <th className={`p-2 sm:p-3 ${tableTh}`}>Τηλέφωνο</th>
+                  {display.showPhone ? <th className={`p-2 sm:p-3 ${tableTh}`}>Τηλέφωνο</th> : null}
                   <th className={`p-2 sm:p-3 ${tableTh}`}>Αποτέλεσμα</th>
                   <th className={`p-2 sm:p-3 ${tableTh}`}>Διάρκεια</th>
                   <th className={`p-2 pr-3 text-left sm:p-3 sm:pr-4 ${tableTh}`}>Χρόνος</th>
@@ -1762,7 +1769,7 @@ export default function CampaignDetailPage() {
               <tbody>
                 {(data?.calls ?? []).length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-10 text-center">
+                    <td colSpan={display.showPhone ? 6 : 5} className="p-10 text-center">
                       <PhoneOff className="mx-auto mb-2 h-8 w-8 text-[var(--text-muted)]" />
                       <p className="text-sm text-[var(--text-secondary)]">
                         Δεν βρέθηκαν εγγραφές κλήσεων{outcome ? " γι’ αυτό το φίλτρο" : ""}.
@@ -1786,33 +1793,35 @@ export default function CampaignDetailPage() {
                             : "")
                         }
                       >
-                        <td className="p-2 pl-3 sm:max-w-[14rem] sm:p-3 sm:pl-4">
+                        <td className="py-[var(--list-row-py)] pl-3 pr-2 sm:max-w-[14rem] sm:pl-4 sm:pr-3">
                           <Link
-                            className="font-semibold text-[var(--text-primary)] hover:text-[#C9A84C] hover:underline"
+                            className="crm-list-title font-semibold hover:text-[#C9A84C] hover:underline"
                             href={`/contacts/${call.contact_id}`}
                           >
                             {n ? [n.first_name, n.last_name].filter(Boolean).join(" ") : "—"}
                           </Link>
                         </td>
-                        <td className="whitespace-nowrap p-2 font-mono text-[12px] text-[var(--text-secondary)] sm:p-3">
-                          {phone ? (
-                            <a className="hover:text-[#C9A84C] hover:underline" href={`tel:${phone}`}>
-                              {phone}
-                            </a>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td className="p-2 sm:p-3">
+                        {display.showPhone ? (
+                          <td className="crm-list-meta whitespace-nowrap px-2 py-[var(--list-row-py)] font-mono sm:px-3">
+                            {phone ? (
+                              <a className="hover:text-[#C9A84C] hover:underline" href={`tel:${phone}`}>
+                                {phone}
+                              </a>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        ) : null}
+                        <td className="px-2 py-[var(--list-row-py)] sm:px-3">
                           <OutcomePill o={call.outcome} />
                         </td>
-                        <td className="whitespace-nowrap p-2 text-[13px] text-[var(--text-primary)] sm:p-3">
+                        <td className="crm-list-meta whitespace-nowrap px-2 py-[var(--list-row-py)] text-[var(--text-primary)] sm:px-3">
                           {formatDurationGreek(call.duration_seconds)}
                         </td>
-                        <td className="p-2 pr-3 text-left text-xs text-[var(--text-secondary)] sm:p-3 sm:pr-4 sm:text-sm">
+                        <td className="crm-list-meta py-[var(--list-row-py)] pl-2 pr-3 text-left sm:pl-3 sm:pr-4">
                           {call.called_at ? formatDateTimeAthens(call.called_at) : "—"}
                         </td>
-                        <td className="p-2 pr-3 text-right sm:p-3 sm:pr-4">
+                        <td className="py-[var(--list-row-py)] pl-2 pr-3 text-right sm:pl-3 sm:pr-4">
                           {hasCallTranscript(transcriptRaw) && transcriptRaw ? (
                             <CallTranscriptBlock
                               raw={transcriptRaw}

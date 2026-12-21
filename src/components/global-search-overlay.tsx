@@ -29,6 +29,8 @@ import {
   saveContactsSearchNav,
   saveRequestsSearchNav,
 } from "@/lib/search-session-state";
+import { useOptionalListDisplayPrefs } from "@/components/providers/list-display-provider";
+import { DEFAULT_LIST_DISPLAY_PREFS } from "@/lib/list-display-prefs";
 
 type SContact = {
   id: string;
@@ -291,9 +293,11 @@ function sectionHeader(label: string) {
   );
 }
 
-function resultItemClass(isActive: boolean, extra = "") {
+function resultItemClass(isActive: boolean, extra = "", listRow = false) {
   return [
-    "w-full rounded-lg px-3 py-2.5 text-left text-sm transition-colors duration-150",
+    "w-full rounded-lg px-3 text-left transition-colors duration-150",
+    // Contact/request rows take padding and font size from the list display prefs.
+    listRow ? "crm-list-row" : "py-2.5 text-sm",
     "border-l-2 border-transparent",
     isActive
       ? "border-l-[#C9A84C] bg-[rgba(201,168,76,0.14)]"
@@ -305,6 +309,7 @@ function resultItemClass(isActive: boolean, extra = "") {
 }
 
 export function GlobalSearchOverlay({ open, onClose, role }: Props) {
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   const router = useRouter();
   const canSearch = hasMinRole(role, "caller");
   const [q, setQ] = useState("");
@@ -778,7 +783,7 @@ export function GlobalSearchOverlay({ open, onClose, role }: Props) {
                   const e = entries[idx];
                   if (!e) return null;
                   const isActive = idx === active;
-                  const groupChips = (g.group_names ?? []).slice(0, 2);
+                  const groupChips = display.showGroups ? (g.group_names ?? []).slice(0, 2) : [];
                   const phoneReason = phoneMatchReason(g);
                   return (
                     <button
@@ -786,21 +791,23 @@ export function GlobalSearchOverlay({ open, onClose, role }: Props) {
                       key={g.id}
                       role="option"
                       onClick={() => go(e)}
-                      className={resultItemClass(isActive, "flex items-start gap-3")}
+                      className={resultItemClass(isActive, "items-start", true)}
                       data-global-search-item
                       data-active={isActive ? "true" : "false"}
                       aria-selected={isActive}
                       onMouseEnter={() => setActive(idx)}
                     >
-                      <span
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold shadow-sm"
-                        style={avatarStyleByLetter(g.first_name)}
-                      >
-                        {av(g.first_name, g.last_name)}
-                      </span>
+                      {display.showAvatar ? (
+                        <span
+                          className="crm-list-avatar flex items-center justify-center rounded-full text-xs font-bold shadow-sm"
+                          style={avatarStyleByLetter(g.first_name)}
+                        >
+                          {av(g.first_name, g.last_name)}
+                        </span>
+                      ) : null}
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-[var(--text-primary)]">
+                          <span className="crm-list-title min-w-0 break-words">
                             {g.first_name} {g.last_name}
                           </span>
                           {g.contact_code ? (
@@ -816,12 +823,17 @@ export function GlobalSearchOverlay({ open, onClose, role }: Props) {
                             </span>
                           ) : null}
                         </span>
-                        <span className="mt-0.5 block font-mono text-xs text-[var(--text-muted)]">
-                          {highlightPhoneDigits(g.phone, debTrimmed)}
-                          {g.municipality ? (
-                            <span className="font-sans"> · {g.municipality}</span>
-                          ) : null}
-                        </span>
+                        {display.showPhone || (display.showMunicipality && g.municipality) ? (
+                          <span className="crm-list-meta mt-0.5 block break-words font-mono text-[var(--text-muted)]">
+                            {display.showPhone ? highlightPhoneDigits(g.phone, debTrimmed) : null}
+                            {display.showMunicipality && g.municipality ? (
+                              <span className="font-sans">
+                                {display.showPhone ? " · " : null}
+                                {g.municipality}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
                         {groupChips.length > 0 ? (
                           <span className="mt-1.5 flex flex-wrap gap-1">
                             {groupChips.map((name) => (
@@ -834,7 +846,7 @@ export function GlobalSearchOverlay({ open, onClose, role }: Props) {
                             ))}
                           </span>
                         ) : null}
-                        {phoneReason ? (
+                        {display.showPhone && phoneReason ? (
                           <span className="mt-1 inline-flex rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
                             {phoneReason}
                           </span>
@@ -863,24 +875,24 @@ export function GlobalSearchOverlay({ open, onClose, role }: Props) {
                       key={req.id}
                       role="option"
                       onClick={() => go(e)}
-                      className={resultItemClass(isActive, "flex items-start gap-3")}
+                      className={resultItemClass(isActive, "items-start", true)}
                       data-global-search-item
                       data-active={isActive ? "true" : "false"}
                       aria-selected={isActive}
                       onMouseEnter={() => setActive(idx)}
                     >
-                      <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[rgba(201,168,76,0.12)] text-[#C9A84C]">
+                      <span className="crm-list-avatar flex items-center justify-center rounded-lg bg-[rgba(201,168,76,0.12)] text-[#C9A84C]">
                         <Icon className="h-4 w-4" aria-hidden />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-start justify-between gap-3">
                           <span className="min-w-0">
-                            <span className="block truncate font-bold text-[var(--text-primary)]">
+                            <span className="crm-list-title block break-words lg:truncate">
                               {req.request_code ? `#${req.request_code} ` : null}
                               {req.title}
                             </span>
                             {req.requester_name ? (
-                              <span className="mt-0.5 block truncate text-xs text-[var(--text-muted)]">
+                              <span className="crm-list-meta mt-0.5 block break-words text-[var(--text-muted)] lg:truncate">
                                 {req.requester_name}
                               </span>
                             ) : null}
@@ -888,7 +900,7 @@ export function GlobalSearchOverlay({ open, onClose, role }: Props) {
                           <span className="flex shrink-0 flex-col items-end gap-1">
                             {req.status ? <RequestStatusBadge status={req.status} size="xs" /> : null}
                             {req.created_at ? (
-                              <span className="text-[10px] text-[var(--text-muted)]">
+                              <span className="crm-list-meta text-[var(--text-muted)]">
                                 {formatCalendarDateOnly(req.created_at)}
                               </span>
                             ) : null}

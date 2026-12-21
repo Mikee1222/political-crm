@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { CalendarDays, ChevronRight, Clock, Eye, Inbox, UserPlus, Users } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
+import { ListDisplayControl } from "@/components/lists/list-display-control";
 import { lux } from "@/lib/luxury-styles";
 import type { DashboardWidgetsData, NamedayDay } from "@/lib/dashboard-widgets-data";
 
@@ -66,7 +67,7 @@ function NamedaySection({ day }: { day: NamedayDay }) {
       {day.names.length === 0 ? (
         <p className="mt-1 text-sm text-[var(--text-muted)]">Δεν βρέθηκαν γιορτές</p>
       ) : (
-        <p className="mt-1 text-sm leading-relaxed text-[var(--text-primary)]">{day.names.join(", ")}</p>
+        <p className="crm-list-meta mt-1 text-[var(--text-primary)]">{day.names.join(", ")}</p>
       )}
     </div>
   );
@@ -81,12 +82,15 @@ export function DashboardWidgetsGrid({
 }) {
   return (
     <section
-      className={[lux.cardFlat, "relative !overflow-hidden border-l-[3px] !border-l-[var(--accent-gold)] space-y-4 !p-5"].join(
+      className={[lux.cardFlat, "relative !overflow-visible border-l-[3px] !border-l-[var(--accent-gold)] space-y-4 !p-5"].join(
         " ",
       )}
       aria-label="Dashboard widgets"
     >
-      <h2 className="text-sm font-bold uppercase tracking-[0.14em] text-[var(--accent-gold)]">Επισκόπηση</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-bold uppercase tracking-[0.14em] text-[var(--accent-gold)]">Επισκόπηση</h2>
+        <ListDisplayControl compactOnMobile />
+      </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <WidgetShell title="ΟΡΤΟΛΟΓΙΟ" icon={CalendarDays} href="/namedays">
@@ -106,9 +110,9 @@ export function DashboardWidgetsGrid({
                 <li key={c.id}>
                   <Link
                     href={`/contacts/${c.id}`}
-                    className="block truncate rounded-lg px-2 py-1.5 text-sm text-[var(--text-primary)] transition-colors hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
+                    className="crm-list-row rounded-lg px-2 hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
                   >
-                    {c.name}
+                    <span className="crm-list-title min-w-0 truncate font-medium">{c.name}</span>
                   </Link>
                 </li>
               ))}
@@ -125,9 +129,9 @@ export function DashboardWidgetsGrid({
                 <li key={c.id}>
                   <Link
                     href={`/contacts/${c.id}`}
-                    className="block truncate rounded-lg px-2 py-1.5 text-sm text-[var(--text-primary)] transition-colors hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
+                    className="crm-list-row rounded-lg px-2 hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
                   >
-                    {c.name}
+                    <span className="crm-list-title min-w-0 truncate font-medium">{c.name}</span>
                   </Link>
                 </li>
               ))}
@@ -144,9 +148,9 @@ export function DashboardWidgetsGrid({
                 <li key={c.id}>
                   <Link
                     href={`/contacts/${c.id}`}
-                    className="block truncate rounded-lg px-2 py-1.5 text-sm text-[var(--text-primary)] transition-colors hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
+                    className="crm-list-row rounded-lg px-2 hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
                   >
-                    {c.name}
+                    <span className="crm-list-title min-w-0 truncate font-medium">{c.name}</span>
                   </Link>
                 </li>
               ))}
@@ -163,10 +167,12 @@ export function DashboardWidgetsGrid({
                 <li key={r.id}>
                   <Link
                     href={`/requests/${r.id}`}
-                    className="block rounded-lg px-2 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
+                    className="crm-list-row rounded-lg px-2 hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
                   >
-                    <p className="truncate text-sm font-medium text-[var(--text-primary)]">{r.title}</p>
-                    <p className="truncate text-[11px] text-[var(--text-muted)]">{r.contactName}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="crm-list-title truncate font-medium">{r.title}</p>
+                      <p className="crm-list-meta truncate text-[var(--text-muted)]">{r.contactName}</p>
+                    </div>
                   </Link>
                 </li>
               ))}
@@ -183,13 +189,15 @@ export function DashboardWidgetsGrid({
                 <li key={r.id}>
                   <Link
                     href={`/requests/${r.id}`}
-                    className="block rounded-lg px-2 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
+                    className="crm-list-row rounded-lg px-2 hover:bg-[color-mix(in_srgb,var(--bg-elevated)_50%,transparent)]"
                   >
-                    <p className="truncate text-sm font-medium text-[var(--text-primary)]">{r.title}</p>
-                    <p className="truncate text-[11px] text-[var(--text-muted)]">
-                      {r.contactName}
-                      {r.category ? ` · ${r.category}` : ""}
-                    </p>
+                    <div className="min-w-0 flex-1">
+                      <p className="crm-list-title truncate font-medium">{r.title}</p>
+                      <p className="crm-list-meta truncate text-[var(--text-muted)]">
+                        {r.contactName}
+                        {r.category ? ` · ${r.category}` : ""}
+                      </p>
+                    </div>
                   </Link>
                 </li>
               ))}

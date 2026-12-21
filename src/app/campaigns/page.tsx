@@ -72,6 +72,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { ContactSearchCombobox } from "@/components/requests/contact-search-combobox";
 import { SegmentedControl } from "@/components/search/segmented-control";
 import { useFormToast } from "@/contexts/form-toast-context";
+import { ListDisplayControl } from "@/components/lists/list-display-control";
 
 export default function CampaignsPage() {
   return (
@@ -753,7 +754,8 @@ function CampaignsPageInner() {
               </div>
             </div>
           </div>
-          <div className="w-full shrink-0 lg:w-56">
+          <div className="flex w-full shrink-0 items-end gap-2 lg:w-auto">
+            <div className="min-w-0 flex-1 lg:w-56 lg:flex-none">
             <label
               className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-muted)]"
               htmlFor="campaigns-sort"
@@ -778,6 +780,8 @@ function CampaignsPageInner() {
                 </option>
               ))}
             </HqSelect>
+            </div>
+            <ListDisplayControl compactOnMobile />
           </div>
         </div>
       </section>
@@ -840,13 +844,13 @@ function CampaignsPageInner() {
           return (
             <li
               key={c.id}
-              className="relative flex w-full max-w-full flex-col overflow-hidden rounded-xl border border-slate-200/80 border-l-4 bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
+              className="relative flex w-full max-w-full flex-col overflow-hidden rounded-xl border border-slate-200/80 border-l-4 bg-white px-5 py-[calc(var(--list-row-py)+8px)] shadow-sm transition-shadow hover:shadow-md"
               style={{ borderLeftColor: isActive ? "#D4AF37" : isDone ? "#94A3B8" : "#CBD5E1" }}
             >
               <div className="flex min-w-0 items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                    <h2 className="min-w-0 text-xl font-bold leading-tight text-[#0A1628]">
+                    <h2 className="crm-list-title min-w-0 text-[#0A1628]">
                       {c.name}
                     </h2>
                     <span
@@ -883,7 +887,7 @@ function CampaignsPageInner() {
                       </span>
                     )}
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-500">
+                  <p className="crm-list-meta mt-1.5 text-slate-500">
                     {c.created_at
                       ? formatDateAthens(c.created_at, {
                           day: "2-digit",
@@ -923,7 +927,7 @@ function CampaignsPageInner() {
               </div>
 
               {c.description ? (
-                <p className="mt-2 line-clamp-2 text-sm text-slate-600">{c.description}</p>
+                <p className="crm-list-meta mt-2 line-clamp-2 text-slate-600">{c.description}</p>
               ) : null}
 
               <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end">

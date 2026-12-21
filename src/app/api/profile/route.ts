@@ -1,10 +1,20 @@
 import { checkCRMAccess } from "@/lib/crm-api-access";
 import { NextRequest, NextResponse } from "next/server";
 import { nextJsonError } from "@/lib/api-resilience";
+import { parseListDisplayPrefs, parseUiPrefs, type UiPrefs } from "@/lib/list-display-prefs";
 import { mergePreferences, type UserPreferences } from "@/lib/user-preferences";
 import { ALL_PERMISSION_KEYS } from "@/lib/permissions";
 import { createServiceClient } from "@/lib/supabase/admin";
 export const dynamic = "force-dynamic";
+
+function mergeUiPrefs(existing: unknown, patch: Partial<UiPrefs> | null | undefined): UiPrefs {
+  const base = parseUiPrefs(existing);
+  if (!patch) return base;
+  return {
+    ...base,
+    list: patch.list != null ? parseListDisplayPrefs(patch.list) : base.list,
+  };
+}
 
 export async function GET() {
   try {
@@ -13,7 +23,7 @@ export async function GET() {
     const { user, profile, supabase } = crm;
     const { data: row } = await supabase
       .from("profiles")
-      .select("full_name, role, avatar_url, preferences, is_portal, theme")
+      .select("full_name, role, avatar_url, preferences, ui_prefs, is_portal, theme")
       .eq("id", user.id)
       .maybeSingle();
     const th = (row as { theme?: string } | null)?.theme;
@@ -60,6 +70,7 @@ export async function GET() {
           (row as { preferences?: UserPreferences } | null)?.preferences ?? null,
           null,
         ),
+        ui_prefs: parseUiPrefs((row as { ui_prefs?: unknown } | null)?.ui_prefs ?? null),
         permissions,
       },
     });
@@ -79,8 +90,13 @@ export async function PUT(request: NextRequest) {
       avatar_url?: string | null;
       theme?: "dark" | "light" | string;
       preferences?: Partial<UserPreferences>;
+      ui_prefs?: Partial<UiPrefs>;
     };
-    const { data: row } = await supabase.from("profiles").select("preferences").eq("id", user.id).maybeSingle();
+    const { data: row } = await supabase
+      .from("profiles")
+      .select("preferences, ui_prefs")
+      .eq("id", user.id)
+      .maybeSingle();
     const mergedPrefs =
       body.preferences != null
         ? mergePreferences(
@@ -88,11 +104,16 @@ export async function PUT(request: NextRequest) {
             body.preferences,
           )
         : undefined;
+    const mergedUiPrefs =
+      body.ui_prefs != null
+        ? mergeUiPrefs((row as { ui_prefs?: unknown } | null)?.ui_prefs ?? null, body.ui_prefs)
+        : undefined;
     const patch: Record<string, unknown> = {};
     if (body.full_name !== undefined) patch.full_name = body.full_name;
     if (body.avatar_url !== undefined) patch.avatar_url = body.avatar_url;
     if (body.theme === "light" || body.theme === "dark") patch.theme = body.theme;
     if (mergedPrefs) patch.preferences = mergedPrefs;
+    if (mergedUiPrefs) patch.ui_prefs = mergedUiPrefs;
     if (Object.keys(patch).length === 0) {
       return NextResponse.json({ ok: true });
     }

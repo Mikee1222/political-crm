@@ -24,6 +24,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { MobileFilterSheet } from "@/components/mobile/mobile-filter-sheet";
 import { SearchFilterActions } from "@/components/search/search-filter-actions";
 import type { ContactSearchFiltersPanelHandle } from "@/components/contacts/search/contact-search-filters-panel";
+import { ListDisplayControl } from "@/components/lists/list-display-control";
 import { PageHeader } from "@/components/ui/page-header";
 import { useContactTabs } from "@/contexts/contact-tabs-context";
 import { useFormToast } from "@/contexts/form-toast-context";
@@ -967,22 +968,25 @@ function ContactSearchPageInner() {
             leadingActions={
               <>
                 {!focusMode ? (
-                  <button
-                    type="button"
-                    className={cn(
-                      lux.btnSecondary,
-                      "inline-flex min-h-[44px] items-center gap-1.5 lg:hidden !h-11 !rounded-lg !px-3.5 !py-0 text-xs font-semibold",
-                    )}
-                    onClick={() => setMobileFiltersOpen(true)}
-                  >
-                    <Filter className="h-4 w-4" />
-                    Φίλτρα
-                    {chips.length > 0 ? (
-                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent-gold)] px-1.5 text-[10px] font-bold text-[#0a0f1a]">
-                        {chips.length}
-                      </span>
-                    ) : null}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className={cn(
+                        lux.btnSecondary,
+                        "inline-flex min-h-[44px] items-center gap-1.5 lg:hidden !h-11 !rounded-lg !px-3.5 !py-0 text-xs font-semibold",
+                      )}
+                      onClick={() => setMobileFiltersOpen(true)}
+                    >
+                      <Filter className="h-4 w-4" />
+                      Φίλτρα
+                      {chips.length > 0 ? (
+                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent-gold)] px-1.5 text-[10px] font-bold text-[#0a0f1a]">
+                          {chips.length}
+                        </span>
+                      ) : null}
+                    </button>
+                    <ListDisplayControl compactOnMobile />
+                  </>
                 ) : null}
                 {!focusMode ? (
                   <button

@@ -3,9 +3,11 @@
 import { Phone } from "lucide-react";
 import type { CSSProperties } from "react";
 import { ContactStatusBadges } from "@/components/contacts/contact-status-badges";
+import { useOptionalListDisplayPrefs } from "@/components/providers/list-display-provider";
 import { getAgeFromBirthday } from "@/lib/contact-birthday";
 import type { ContactGroupRow } from "@/lib/contact-groups";
 import { getGroupChipStyle, GROUP_CHIP_CLASS } from "@/lib/color-utils";
+import { DEFAULT_LIST_DISPLAY_PREFS } from "@/lib/list-display-prefs";
 import { lux } from "@/lib/luxury-styles";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +39,7 @@ function avatarGradientStyle(first: string, last: string): CSSProperties {
   const c1 = hues[h % hues.length]!;
   return {
     background: `linear-gradient(145deg, color-mix(in srgb, ${c1} 72%, var(--bg-card)), var(--bg-elevated))`,
+    color: "var(--text-primary)",
   };
 }
 
@@ -56,6 +59,7 @@ export function ContactSearchResultCard({
   onNavigate: () => void;
   onOpenInTab: () => void;
 }) {
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   const initials = `${(c.first_name[0] ?? "?").toUpperCase()}${(c.last_name[0] ?? "?").toUpperCase()}`;
   const age = getAgeFromBirthday(c.birthday) ?? c.age;
   const tel = c.phone?.trim() ? `tel:${c.phone.replace(/\s/g, "")}` : null;
@@ -89,21 +93,25 @@ export function ContactSearchResultCard({
           onNavigate();
         }
       }}
-      className="group/contact-card flex w-full min-w-0 cursor-pointer items-center gap-3 border-b border-[var(--border)] bg-[var(--bg-card)] px-3 py-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors duration-200 first:rounded-t-xl last:rounded-b-xl last:border-b-0 hover:bg-[color-mix(in_srgb,var(--accent)_5%,var(--bg-elevated))] active:bg-[color-mix(in_srgb,var(--accent)_8%,var(--bg-elevated))] sm:gap-4 sm:px-4 sm:py-3"
+      className={cn(
+        "crm-list-row group/contact-card cursor-pointer border-b border-[var(--border)] bg-[var(--bg-card)] px-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)] first:rounded-t-xl last:rounded-b-xl last:border-b-0 hover:bg-[color-mix(in_srgb,var(--accent)_5%,var(--bg-elevated))] active:bg-[color-mix(in_srgb,var(--accent)_8%,var(--bg-elevated))] sm:px-4",
+      )}
     >
-      <div
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[13px] font-bold shadow-sm"
-        style={{ ...avatarGradientStyle(c.first_name, c.last_name), color: "var(--text-primary)" }}
-      >
-        {initials}
-      </div>
+      {display.showAvatar ? (
+        <div
+          className="crm-list-avatar flex items-center justify-center rounded-full text-[13px] font-bold shadow-sm"
+          style={avatarGradientStyle(c.first_name, c.last_name)}
+        >
+          {initials}
+        </div>
+      ) : null}
 
       <div className="min-w-0 flex-1">
         <ContactStatusBadges contact={c} size="xs" className="mb-1" />
-        <div className="min-w-0 break-words text-[15px] font-bold leading-snug text-[var(--text-primary)] sm:truncate">
+        <div className="crm-list-title min-w-0 break-words max-lg:whitespace-normal lg:truncate">
           {c.first_name} {c.last_name}
         </div>
-        {allGroups.length > 0 ? (
+        {display.showGroups && allGroups.length > 0 ? (
           <div className="mt-1 flex min-w-0 flex-wrap gap-1 sm:hidden">
             {mobileVisibleGroups.map((g) => (
               <span
@@ -125,50 +133,54 @@ export function ContactSearchResultCard({
             ) : null}
           </div>
         ) : null}
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--text-secondary)]">
-          {c.municipality?.trim() ? (
-            <span className="truncate">{c.municipality}</span>
-          ) : (
-            <span className="text-[var(--text-muted)]">—</span>
-          )}
-          <span className="hidden text-[var(--border)] sm:inline" aria-hidden>
-            ·
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-mono text-sm">
-            <Phone className="h-3.5 w-3.5 text-[var(--text-muted)] sm:hidden" aria-hidden />
-            {c.phone?.trim() || "—"}
-          </span>
-          {age != null ? (
-            <>
-              <span className="hidden text-[var(--border)] sm:inline" aria-hidden>
-                ·
-              </span>
-              <span className="text-xs text-[var(--text-muted)]">{age} ετών</span>
-            </>
+        <div className="crm-list-meta mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {display.showMunicipality ? (
+            c.municipality?.trim() ? (
+              <span className="truncate">{c.municipality}</span>
+            ) : (
+              <span className="text-[var(--text-muted)]">—</span>
+            )
+          ) : null}
+          {display.showPhone ? (
+            <span className="inline-flex items-center gap-1.5 font-mono">
+              <Phone className="h-3.5 w-3.5 text-[var(--text-muted)] sm:hidden" aria-hidden />
+              {c.phone?.trim() || "—"}
+            </span>
+          ) : null}
+          {display.showAge && age != null ? (
+            <span className="text-[var(--text-muted)]">{age} ετών</span>
           ) : null}
         </div>
-        {c.father_name?.trim() ? (
-          <div className="mt-0.5 truncate text-xs text-[var(--text-muted)]">{c.father_name}</div>
+        {display.showFather && c.father_name?.trim() ? (
+          <div className="crm-list-meta mt-0.5 truncate text-[var(--text-muted)]">{c.father_name}</div>
         ) : null}
       </div>
 
-      <div className="hidden shrink-0 flex-wrap justify-end gap-1.5 sm:flex sm:max-w-[40%]" onClick={(e) => e.stopPropagation()}>
-        {visibleGroups.map((g) => (
-          <span
-            key={g.name}
-            className={cn(GROUP_CHIP_CLASS, "inline-flex max-w-[9rem] items-center truncate rounded-full px-2.5 py-0.5 text-[10px] font-semibold")}
-            style={g.color ? getGroupChipStyle(g.color) : undefined}
-            title={g.name}
-          >
-            {g.name}
-          </span>
-        ))}
-        {extraGroups > 0 ? (
-          <span className="inline-flex items-center rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
-            +{extraGroups} ακόμα
-          </span>
-        ) : null}
-      </div>
+      {display.showGroups ? (
+        <div
+          className="hidden shrink-0 flex-wrap justify-end gap-1.5 sm:flex sm:max-w-[40%]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {visibleGroups.map((g) => (
+            <span
+              key={g.name}
+              className={cn(
+                GROUP_CHIP_CLASS,
+                "inline-flex max-w-[9rem] items-center truncate rounded-full px-2.5 py-0.5 text-[10px] font-semibold",
+              )}
+              style={g.color ? getGroupChipStyle(g.color) : undefined}
+              title={g.name}
+            >
+              {g.name}
+            </span>
+          ))}
+          {extraGroups > 0 ? (
+            <span className="inline-flex items-center rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+              +{extraGroups} ακόμα
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {tel ? (
         <a
