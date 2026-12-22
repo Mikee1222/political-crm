@@ -1,4 +1,4 @@
-import { checkCRMAccess } from "@/lib/crm-api-access";
+import { quickAuthCheck } from "@/lib/crm-api-access";
 import { NextResponse } from "next/server";
 import { nextJsonError } from "@/lib/api-resilience";
 import { getContactIdsForNameDay } from "@/lib/nameday-celebrating";
@@ -16,7 +16,7 @@ function dateLabelGreek(d: Date) {
 
 export async function GET() {
   try {
-    const crm = await checkCRMAccess();
+    const crm = await quickAuthCheck();
     if (!crm.allowed) return crm.response;
     const { supabase } = crm;
 

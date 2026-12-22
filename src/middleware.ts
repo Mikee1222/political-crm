@@ -1,10 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  AUTH_CACHE_COOKIE,
+  AUTH_CACHE_TTL_SEC,
+  authCacheCookieOptions,
+  parseAuthCacheCookie,
+  serializeAuthCacheCookie,
+} from "@/lib/auth-cache-cookie";
 import { pathAllowedByPermissions } from "@/lib/middleware-permissions";
 import { getAllowedPermissionKeysForRole } from "@/lib/permission-check";
 import { redirectWithSession, updateSession } from "@/lib/supabase/middleware";
 import { isPortalOnlyUser } from "@/lib/portal-user-status";
 
-// ---- Middleware auth cache (60s TTL, per user) ----
+// ---- Middleware auth cache (60s TTL, per user, in-memory + cookie) ----
 type MiddlewareAuthEntry = {
   isPortalUser: boolean;
   role: string;
@@ -23,6 +30,37 @@ function getCachedAuth(userId: string): MiddlewareAuthEntry | null {
     return null;
   }
   return e;
+}
+
+function storeAuthCache(
+  userId: string,
+  entry: Omit<MiddlewareAuthEntry, "ts">,
+  response: NextResponse,
+) {
+  MW_AUTH_CACHE.set(userId, { ...entry, ts: Date.now() });
+  response.cookies.set(
+    AUTH_CACHE_COOKIE,
+    serializeAuthCacheCookie({
+      userId,
+      role: entry.role,
+      isPortal: entry.isPortalUser,
+      navTier: entry.navTier,
+      keys: entry.allowedKeys ? [...entry.allowedKeys] : null,
+      exp: Date.now() + AUTH_CACHE_TTL_SEC * 1000,
+    }),
+    authCacheCookieOptions(),
+  );
+}
+
+function stampAuthHeaders(
+  response: NextResponse,
+  userId: string,
+  role: string,
+  isPortalUser: boolean,
+) {
+  response.headers.set("x-user-role", role);
+  response.headers.set("x-user-id", userId);
+  response.headers.set("x-is-portal-only", String(isPortalUser));
 }
 
 function isPortalPublicPath(pathname: string) {
@@ -199,12 +237,31 @@ export async function middleware(request: NextRequest) {
   let allowedKeys: Set<string> | null = null;
 
   if (isLoggedIn && authUser) {
-    const cached = getCachedAuth(authUser.id);
+    const memCached = getCachedAuth(authUser.id);
+    const cookieCached =
+      !memCached
+        ? (() => {
+            const parsed = parseAuthCacheCookie(request.cookies.get(AUTH_CACHE_COOKIE)?.value);
+            if (!parsed || parsed.userId !== authUser.id) return null;
+            return {
+              isPortalUser: parsed.isPortal,
+              role: parsed.role,
+              navTier: parsed.navTier,
+              allowedKeys: parsed.keys ? new Set(parsed.keys) : null,
+              ts: Date.now(),
+            } satisfies MiddlewareAuthEntry;
+          })()
+        : null;
+
+    const cached = memCached ?? cookieCached;
     if (cached) {
       isPortalUser = cached.isPortalUser;
       role = cached.role;
       navTier = cached.navTier;
       allowedKeys = cached.allowedKeys;
+      if (!memCached) {
+        MW_AUTH_CACHE.set(authUser.id, { ...cached, ts: Date.now() });
+      }
     } else {
       let portalFromService = false;
       let serviceResolved = false;
@@ -249,14 +306,13 @@ export async function middleware(request: NextRequest) {
       if (t === "admin" || t === "manager" || t === "caller") navTier = t;
       allowedKeys = keys;
 
-      MW_AUTH_CACHE.set(authUser.id, {
-        isPortalUser,
-        role,
-        navTier,
-        allowedKeys,
-        ts: Date.now(),
-      });
+      storeAuthCache(
+        authUser.id,
+        { isPortalUser, role, navTier, allowedKeys },
+        sessionResponse,
+      );
     }
+    stampAuthHeaders(sessionResponse, authUser.id, role, isPortalUser);
   }
 
   if (isLoggedIn && authUser) {

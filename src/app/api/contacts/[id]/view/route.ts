@@ -1,4 +1,4 @@
-import { checkCRMAccess } from "@/lib/crm-api-access";
+import { quickAuthCheck } from "@/lib/crm-api-access";
 import { NextRequest, NextResponse } from "next/server";
 import { nextJsonError } from "@/lib/api-resilience";
 
@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(_: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const crm = await checkCRMAccess();
+    const crm = await quickAuthCheck();
     if (!crm.allowed) return crm.response;
     const { supabase, user } = crm;
     const contactId = params.id;

@@ -1,4 +1,4 @@
-import { checkCRMAccess } from "@/lib/crm-api-access";
+import { quickAuthCheck } from "@/lib/crm-api-access";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET() {
   try {
-    const crm = await checkCRMAccess();
+    const crm = await quickAuthCheck();
     if (!crm.allowed) return crm.response;
     const { supabase } = crm;
 

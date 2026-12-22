@@ -1,4 +1,4 @@
-import { checkCRMAccess } from "@/lib/crm-api-access";
+import { quickAuthCheck } from "@/lib/crm-api-access";
 import { createClient } from "@/lib/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 import { nextJsonError } from "@/lib/api-resilience";
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
 
   if (withCounts) {
     try {
-      const crm = await checkCRMAccess();
+      const crm = await quickAuthCheck();
       if (!crm.allowed) return crm.response;
       const { supabase } = crm;
 

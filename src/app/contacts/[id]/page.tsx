@@ -519,10 +519,19 @@ function ContactDetailPage() {
         });
       };
       try {
-        const summaryRes = await fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}/summary`, {
-          signal,
-        });
+        const canSeeSupporters = hasMinRole(profile?.role, "manager");
+        // Fire summary + detail payloads together (summary paints first when it wins the race).
+        const [summaryRes, res, notesRes, logsRes, supportersRes] = await Promise.all([
+          fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}/summary`, { signal }),
+          fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}`, { signal }),
+          fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}/notes`, { signal }),
+          fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}/call-logs`, { signal }),
+          canSeeSupporters
+            ? fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}/supporters`, { signal })
+            : Promise.resolve(null),
+        ]);
         if (dead()) return;
+
         const summaryData = (await summaryRes.json().catch(() => ({}))) as {
           error?: string;
           contact?: Contact | null;
@@ -554,12 +563,6 @@ function ContactDetailPage() {
           });
         }
 
-        const [res, notesRes, logsRes] = await Promise.all([
-          fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}`, { signal }),
-          fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}/notes`, { signal }),
-          fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}/call-logs`, { signal }),
-        ]);
-        if (dead()) return;
         const data = (await res.json().catch(() => ({}))) as {
           error?: string;
           contact?: Contact | null;
@@ -618,20 +621,10 @@ function ContactDetailPage() {
         const tasks = (data.tasks ?? []) as Task[];
         const requests = (data.requests ?? []) as RequestItem[];
         let supporters: SupporterRow[] = [];
-        if (hasMinRole(profile?.role, "manager")) {
+        if (supportersRes?.ok) {
           try {
-            const sr = await fetchWithTimeout(`/api/contacts/${encodeURIComponent(id)}/supporters`, { signal });
-            if (dead()) return;
-            if (sr.ok) {
-              try {
-                const sj = (await sr.json()) as { items?: SupporterRow[] };
-                supporters = sj.items ?? [];
-              } catch {
-                supporters = [];
-              }
-            } else {
-              supporters = [];
-            }
+            const sj = (await supportersRes.json()) as { items?: SupporterRow[] };
+            supporters = sj.items ?? [];
           } catch {
             supporters = [];
           }

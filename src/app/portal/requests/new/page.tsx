@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, User } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { fetchWithTimeout } from "@/lib/client-fetch";
 import { portalDisplayFirstName } from "@/lib/portal-display";
 import { HqFieldError, HqLabel } from "@/components/ui/hq-form-primitives";
@@ -37,7 +37,7 @@ export default function NewPortalRequestPage() {
   const { showToast } = useFormToast();
 
   useEffect(() => {
-    const supabase = createClient();
+    const supabase = getSupabaseBrowserClient();
     void (async () => {
       const {
         data: { user },

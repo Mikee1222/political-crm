@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
 import { getSessionWithProfile, type UserProfile } from "@/lib/auth-helpers";
 import { isPortalOnlyUser } from "@/lib/portal-user-status";
+import { createClient } from "@/lib/supabase/server";
+import { AUTH_CACHE_COOKIE, parseAuthCacheCookie } from "@/lib/auth-cache-cookie";
+import { isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
 
 export { isPortalUserFromServiceReads } from "@/lib/portal-user-status";
 
@@ -11,6 +15,25 @@ export type CrmAccessResult =
   | { allowed: false; response: NextResponse };
 
 const CRM_FORBIDDEN_MSG = "Η πρόσβαση στο CRM δεν επιτρέπεται";
+
+async function portalBlockedForUser(userId: string, profileIsPortal?: boolean): Promise<boolean> {
+  // Prefer middleware auth cookie (0 DB) when present and matching.
+  try {
+    const jar = await cookies();
+    const cached = parseAuthCacheCookie(jar.get(AUTH_CACHE_COOKIE)?.value);
+    if (cached && cached.userId === userId) {
+      return cached.isPortal;
+    }
+  } catch {
+    /* cookies() unavailable outside request context */
+  }
+  try {
+    return await isPortalOnlyUser(userId);
+  } catch (e) {
+    console.error("[crm-api-access] isPortalOnlyUser failed; falling back to RLS profile", e);
+    return profileIsPortal === true;
+  }
+}
 
 /**
  * For CRM /api/* handlers: require a signed-in user; 401 if not; 403 if the account is portal-only
@@ -28,23 +51,48 @@ export async function checkCRMAccess(
       response: NextResponse.json({ error: "Μη εξουσιοδότηση" }, { status: 401 }),
     };
   }
-  try {
-    if (await isPortalOnlyUser(s.user.id)) {
-      return {
-        allowed: false,
-        response: NextResponse.json({ error: CRM_FORBIDDEN_MSG }, { status: 403 }),
-      };
-    }
-  } catch (e) {
-    console.error("[checkCRMAccess] missing service role or lookup failed, falling back to RLS profile", e);
-    if (s.profile?.is_portal === true) {
-      return {
-        allowed: false,
-        response: NextResponse.json({ error: CRM_FORBIDDEN_MSG }, { status: 403 }),
-      };
-    }
+  if (await portalBlockedForUser(s.user.id, s.profile?.is_portal === true)) {
+    return {
+      allowed: false,
+      response: NextResponse.json({ error: CRM_FORBIDDEN_MSG }, { status: 403 }),
+    };
   }
   return { allowed: true, user: s.user, profile: s.profile, supabase: s.supabase };
+}
+
+/**
+ * Lightweight auth for handlers that do not need the full profile row.
+ * Still blocks portal-only accounts (cookie / cached isPortalOnlyUser).
+ */
+export async function quickAuthCheck(): Promise<
+  | { allowed: true; user: User; supabase: SupabaseClient }
+  | { allowed: false; response: NextResponse }
+> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+  if (error && isInvalidRefreshTokenError(error)) {
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      /* ignore */
+    }
+  }
+  if (error || !user) {
+    return {
+      allowed: false,
+      response: NextResponse.json({ error: "Μη εξουσιοδότηση" }, { status: 401 }),
+    };
+  }
+  if (await portalBlockedForUser(user.id)) {
+    return {
+      allowed: false,
+      response: NextResponse.json({ error: CRM_FORBIDDEN_MSG }, { status: 403 }),
+    };
+  }
+  return { allowed: true, user, supabase };
 }
 
 /**
@@ -64,15 +112,8 @@ export async function forbidCrmForPortalUserIfSignedIn(
 ): Promise<NextResponse | null> {
   const s = await getSessionWithProfile();
   if (!s.user) return null;
-  try {
-    if (await isPortalOnlyUser(s.user.id)) {
-      return NextResponse.json({ error: CRM_FORBIDDEN_MSG }, { status: 403 });
-    }
-  } catch (e) {
-    console.error("[forbidCrmForPortalUserIfSignedIn] service role fallback to profile.is_portal", e);
-    if (s.profile?.is_portal === true) {
-      return NextResponse.json({ error: CRM_FORBIDDEN_MSG }, { status: 403 });
-    }
+  if (await portalBlockedForUser(s.user.id, s.profile?.is_portal === true)) {
+    return NextResponse.json({ error: CRM_FORBIDDEN_MSG }, { status: 403 });
   }
   return null;
 }

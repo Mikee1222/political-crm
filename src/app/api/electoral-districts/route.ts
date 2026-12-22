@@ -1,4 +1,4 @@
-import { checkCRMAccess } from "@/lib/crm-api-access";
+import { quickAuthCheck } from "@/lib/crm-api-access";
 import { NextResponse } from "next/server";
 import { nextJsonError } from "@/lib/api-resilience";
 import type { ElectoralDistrictRow } from "@/app/api/geo/electoral-districts/route";
@@ -12,7 +12,7 @@ export type ElectoralDistrictListRow = ElectoralDistrictRow & {
 
 export async function GET() {
   try {
-    const crm = await checkCRMAccess();
+    const crm = await quickAuthCheck();
     if (!crm.allowed) return crm.response;
     const { supabase } = crm;
 

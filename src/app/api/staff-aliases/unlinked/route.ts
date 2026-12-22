@@ -1,4 +1,4 @@
-import { checkCRMAccess } from "@/lib/crm-api-access";
+import { quickAuthCheck } from "@/lib/crm-api-access";
 import { NextRequest, NextResponse } from "next/server";
 import { nextJsonError } from "@/lib/api-resilience";
 import { fetchUnlinkedLegacyNames } from "@/lib/staff-aliases";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 /** Unlinked handler/author names for CRM dropdowns (all CRM users). */
 export async function GET(request: NextRequest) {
   try {
-    const crm = await checkCRMAccess();
+    const crm = await quickAuthCheck();
     if (!crm.allowed) return crm.response;
     const { supabase } = crm;
     const limit = Math.min(

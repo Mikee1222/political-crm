@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Lock, Mail } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { fetchWithTimeout } from "@/lib/client-fetch";
 import { mapAuthErrorToGreek, validateEmail } from "@/lib/form-validation";
 import { HqFieldError, HqLabel } from "@/components/ui/hq-form-primitives";
@@ -92,7 +92,7 @@ function PortalLoginInner() {
               }
               setLoading(true);
               try {
-                const supabase = createClient();
+                const supabase = getSupabaseBrowserClient();
                 const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
                 if (error) {
                   const msg = mapAuthErrorToGreek(error.message);

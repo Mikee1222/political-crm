@@ -1,11 +1,19 @@
-import { checkCRMAccess } from "@/lib/crm-api-access";
 import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { nextJsonError } from "@/lib/api-resilience";
+import { AUTH_CACHE_COOKIE, parseAuthCacheCookie } from "@/lib/auth-cache-cookie";
+import { checkCRMAccess } from "@/lib/crm-api-access";
 import { parseListDisplayPrefs, parseUiPrefs, type UiPrefs } from "@/lib/list-display-prefs";
-import { mergePreferences, type UserPreferences } from "@/lib/user-preferences";
 import { ALL_PERMISSION_KEYS } from "@/lib/permissions";
+import { isPortalOnlyUser } from "@/lib/portal-user-status";
 import { createServiceClient } from "@/lib/supabase/admin";
+import { isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
+import { createClient } from "@/lib/supabase/server";
+import { mergePreferences, type UserPreferences } from "@/lib/user-preferences";
+
 export const dynamic = "force-dynamic";
+
+const CRM_FORBIDDEN_MSG = "Η πρόσβαση στο CRM δεν επιτρέπεται";
 
 function mergeUiPrefs(existing: unknown, patch: Partial<UiPrefs> | null | undefined): UiPrefs {
   const base = parseUiPrefs(existing);
@@ -17,30 +25,55 @@ function mergeUiPrefs(existing: unknown, patch: Partial<UiPrefs> | null | undefi
   };
 }
 
+async function isPortalBlocked(userId: string): Promise<boolean> {
+  try {
+    const jar = await cookies();
+    const cached = parseAuthCacheCookie(jar.get(AUTH_CACHE_COOKIE)?.value);
+    if (cached && cached.userId === userId) return cached.isPortal;
+  } catch {
+    /* ignore */
+  }
+  return isPortalOnlyUser(userId);
+}
+
 export async function GET() {
   try {
-    const crm = await checkCRMAccess();
-    if (!crm.allowed) return crm.response;
-    const { user, profile, supabase } = crm;
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
 
-    // Reuse profile from auth check when it already carries prefs (select *).
-    const profileHasFields = Boolean(profile && "preferences" in profile && "ui_prefs" in profile);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- row may be UserProfile or DB join shape
-    let row: any = profileHasFields ? profile : null;
-    if (!row) {
-      const { data } = await supabase
+    if (authError && isInvalidRefreshTokenError(authError)) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (authError || !user) {
+      return NextResponse.json({ error: "Μη εξουσιοδότηση" }, { status: 401 });
+    }
+
+    const [portalBlocked, profileResult] = await Promise.all([
+      isPortalBlocked(user.id),
+      supabase
         .from("profiles")
         .select("full_name, role, avatar_url, preferences, ui_prefs, is_portal, theme")
         .eq("id", user.id)
-        .maybeSingle();
-      row = data;
+        .maybeSingle(),
+    ]);
+
+    const row = profileResult.data;
+    if (portalBlocked || Boolean((row as { is_portal?: boolean } | null)?.is_portal)) {
+      return NextResponse.json({ error: CRM_FORBIDDEN_MSG }, { status: 403 });
     }
 
-    const th = (row as { theme?: string } | null)?.theme;
-    const roleName = (row?.role as string) ?? profile?.role ?? "caller";
+    const roleName = (row?.role as string) ?? "caller";
     const permissions: Record<string, boolean> = {};
     for (const k of ALL_PERMISSION_KEYS) permissions[k] = false;
     let accessTier: string | undefined;
+
     try {
       const admin = createServiceClient();
       const [tierResult, permResult] = await Promise.all([
@@ -51,30 +84,29 @@ export async function GET() {
           .eq("role_name", roleName)
           .eq("allowed", true),
       ]);
-      const tierRow = tierResult.data;
-      const prow = permResult.data;
-      const t = (tierRow as { access_tier?: string } | null)?.access_tier;
-      if (t === "caller" || t === "manager" || t === "admin") {
-        accessTier = t;
-      }
-      for (const r of prow ?? []) {
+      const t = (tierResult.data as { access_tier?: string } | null)?.access_tier;
+      if (t === "caller" || t === "manager" || t === "admin") accessTier = t;
+      for (const r of permResult.data ?? []) {
         permissions[r.permission_key as string] = true;
       }
     } catch {
-      /* migration not applied — leave all false */
+      /* migration not applied */
     }
+
     if (!accessTier && (roleName === "caller" || roleName === "manager" || roleName === "admin")) {
       accessTier = roleName;
     }
+
+    const th = (row as { theme?: string } | null)?.theme;
     const res = NextResponse.json({
       profile: {
         id: user.id,
-        full_name: row?.full_name ?? profile?.full_name ?? null,
+        full_name: row?.full_name ?? null,
         role: roleName,
         access_tier: accessTier,
-        is_portal: Boolean((row as { is_portal?: boolean } | null)?.is_portal),
+        is_portal: false,
         email: user.email ?? null,
-        avatar_url: row?.avatar_url ?? profile?.avatar_url ?? null,
+        avatar_url: row?.avatar_url ?? null,
         theme: th === "light" || th === "dark" ? th : (th ?? "dark"),
         preferences: mergePreferences(
           (row as { preferences?: UserPreferences } | null)?.preferences ?? null,
@@ -84,7 +116,6 @@ export async function GET() {
         permissions,
       },
     });
-    // Permissions/role rarely change mid-session — allow short private cache.
     res.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=60");
     return res;
   } catch (e) {

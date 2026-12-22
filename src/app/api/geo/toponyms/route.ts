@@ -1,4 +1,4 @@
-import { checkCRMAccess } from "@/lib/crm-api-access";
+import { quickAuthCheck } from "@/lib/crm-api-access";
 import { NextRequest, NextResponse } from "next/server";
 import { nextJsonError } from "@/lib/api-resilience";
 
@@ -14,7 +14,7 @@ export type ToponymRow = {
 
 export async function GET(request: NextRequest) {
   try {
-    const crm = await checkCRMAccess();
+    const crm = await quickAuthCheck();
     if (!crm.allowed) return crm.response;
     const { supabase } = crm;
     const muniId = request.nextUrl.searchParams.get("municipality_id")?.trim();

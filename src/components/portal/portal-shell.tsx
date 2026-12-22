@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Facebook, Instagram, Menu, X } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
 import { fetchWithTimeout } from "@/lib/client-fetch";
 import { portalDisplayFirstName } from "@/lib/portal-display";
@@ -139,7 +139,7 @@ function SignOutButton() {
       type="button"
       className="shrink-0 rounded-lg border border-[#C9A84C]/50 bg-gradient-to-b from-[#C9A84C] to-[#8B6914] px-2.5 py-2 text-xs font-bold text-[#0f172a] shadow-sm sm:px-3 sm:text-sm"
       onClick={async () => {
-        const supabase = createClient();
+        const supabase = getSupabaseBrowserClient();
         await supabase.auth.signOut();
         router.push("/portal");
         router.refresh();
@@ -275,7 +275,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       setMe(null);
       return;
     }
-    const supabase = createClient();
+    const supabase = getSupabaseBrowserClient();
     void (async () => {
       const {
         data: { user },

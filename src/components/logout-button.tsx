@@ -1,6 +1,6 @@
 "use client";
 
-import { createClient } from "@/lib/supabase/client";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { lux } from "@/lib/luxury-styles";
@@ -21,7 +21,7 @@ export function LogoutButton({
     } catch {
       /* ignore — still sign out */
     }
-    const supabase = createClient();
+    const supabase = getSupabaseBrowserClient();
     await supabase.auth.signOut();
     router.push("/login");
     router.refresh();

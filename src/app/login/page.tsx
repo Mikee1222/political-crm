@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import { lux } from "@/lib/luxury-styles";
 import { mapAuthErrorToGreek, validateEmail } from "@/lib/form-validation";
@@ -34,7 +34,7 @@ export default function LoginPage() {
       setFieldErr({ password: "Υποχρεωτικός κωδικός" });
       return;
     }
-    const supabase = createClient();
+    const supabase = getSupabaseBrowserClient();
     const { error: authError } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
@@ -66,7 +66,7 @@ export default function LoginPage() {
       return;
     }
     setForgotStatus("sending");
-    const supabase = createClient();
+    const supabase = getSupabaseBrowserClient();
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: origin ? `${origin}/login` : undefined,

@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/admin";
+import { getCachedPortalStatus, setCachedPortalStatus } from "@/lib/portal-user-cache";
 
 /**
  * Pure logic from service-role profile + optional portal_users row. Exported for unit tests.
@@ -39,6 +40,10 @@ export async function isPortalOnlyUserWithAdmin(
 }
 
 export async function isPortalOnlyUser(userId: string): Promise<boolean> {
+  const cached = getCachedPortalStatus(userId);
+  if (cached !== null) return cached;
   const admin = createServiceClient();
-  return isPortalOnlyUserWithAdmin(admin, userId);
+  const value = await isPortalOnlyUserWithAdmin(admin, userId);
+  setCachedPortalStatus(userId, value);
+  return value;
 }
