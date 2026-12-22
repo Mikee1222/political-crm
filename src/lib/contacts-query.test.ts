@@ -347,6 +347,22 @@ describe("needsInMemoryContactListPipeline routing matrix", () => {
     expect(needsInMemoryContactListPipeline(f, null, manyExcludeIds)).toBe(false);
   });
 
+  it("partial location + toponym + exclude groups stays on advanced RPC", () => {
+    const f = {
+      ...base,
+      toponyms: ["ΑΓΡΙΝΙΟ"],
+      exclude_group_ids: ["g-dead", "g-neg", "g-invalid"],
+    };
+    expect(canUseAdvancedSearchRpc(f, { partialLocation: true })).toBe(true);
+    expect(
+      buildContactQueryPlan(
+        f,
+        { includeContactIds: null, excludeContactIds: [] },
+        { partialLocation: true },
+      ).path,
+    ).toBe("advanced-rpc");
+  });
+
   it("name + gender uses advanced RPC when no exclude groups", () => {
     const nameGender = { ...base, first_name: "ΜΑΡΙΑ", gender: "Γυναίκα" };
     expect(canUseAdvancedSearchRpc(nameGender)).toBe(true);
@@ -410,6 +426,7 @@ describe("searchContactsAdvanced", () => {
       p_offset: 0,
       p_limit: 50,
       p_compute_total: true,
+      p_partial_location: false,
     });
     expect(total).toBe(2);
     expect(contacts).toHaveLength(2);

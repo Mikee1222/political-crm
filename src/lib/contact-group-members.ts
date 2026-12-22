@@ -494,6 +494,8 @@ export type SearchContactsAdvancedParams = {
   hasEmail?: boolean | null;
   offset: number;
   limit: number;
+  /** When true, municipalities/toponyms match with ILIKE (search UI). */
+  partialLocation?: boolean;
 };
 
 function normalizeGroupMatchMode(mode: SearchContactsAdvancedParams["groupMatchMode"]): "AND" | "OR" {
@@ -569,6 +571,7 @@ export async function searchContactsAdvanced(
     hasEmail = null,
     offset,
     limit,
+    partialLocation = false,
   } = opts;
 
   const matchMode = normalizeGroupMatchMode(groupMatchMode);
@@ -591,6 +594,7 @@ export async function searchContactsAdvanced(
     p_limit: limit,
     // Group-only totals use the membership index + 60s cache in parallel.
     p_compute_total: !groupOnly,
+    p_partial_location: partialLocation,
   };
 
   if (groupOnly) {

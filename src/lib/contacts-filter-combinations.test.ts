@@ -113,6 +113,7 @@ async function baselineContactCount(
       hasEmail,
       offset: 0,
       limit: 1,
+      partialLocation,
     });
     return total;
   }

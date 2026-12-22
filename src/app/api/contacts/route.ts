@@ -394,6 +394,7 @@ export async function GET(request: NextRequest) {
         fetchContactsViaAdvancedRpc(supabase, f, {
           offset: rpcOffset,
           limit: rpcLimit,
+          partialLocation,
         }),
       );
       if (emptyInclude) {

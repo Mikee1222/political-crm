@@ -361,7 +361,7 @@ export async function shouldDeferNameGroupMembership(
 export async function fetchContactsViaAdvancedRpc(
   supabase: SupabaseClient,
   f: ContactListFilters,
-  opts: { offset: number; limit: number },
+  opts: { offset: number; limit: number; partialLocation?: boolean },
 ): Promise<{ contacts: Record<string, unknown>[]; total: number; emptyInclude: boolean }> {
   const rawInclude = f.group_ids.length ? f.group_ids : f.group_id ? [f.group_id] : [];
   const includeGroupIds = rawInclude.length
@@ -400,6 +400,7 @@ export async function fetchContactsViaAdvancedRpc(
     hasEmail,
     offset: opts.offset,
     limit: opts.limit,
+    partialLocation: opts.partialLocation ?? false,
   });
 
   return { contacts: contacts as Record<string, unknown>[], total, emptyInclude: false };
@@ -422,6 +423,7 @@ export async function queryContactsListTotal(
     const { total, emptyInclude } = await fetchContactsViaAdvancedRpc(supabase, f, {
       offset: 0,
       limit: 1,
+      partialLocation,
     });
     if (emptyInclude) return { total: 0, plan: { path: "empty", reason: "include group matches zero contacts" } };
     return { total, plan, subPath: "advanced-rpc" };
@@ -619,6 +621,7 @@ export async function queryContactsListRows(
         const page = await fetchContactsViaAdvancedRpc(supabase, f, {
           offset: pageOffset,
           limit: pageLimit,
+          partialLocation,
         });
         if (page.emptyInclude) {
           emptyInclude = true;
@@ -643,6 +646,7 @@ export async function queryContactsListRows(
     const { contacts, total, emptyInclude } = await fetchContactsViaAdvancedRpc(supabase, f, {
       offset,
       limit,
+      partialLocation,
     });
     if (emptyInclude) {
       return {

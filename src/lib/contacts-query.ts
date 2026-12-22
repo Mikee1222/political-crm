@@ -681,20 +681,19 @@ export type ContactQueryPlan = {
 };
 
 /**
- * Filters supported by search_contacts_advanced (exact municipalities/toponyms).
+ * Filters supported by search_contacts_advanced (exact or partial municipalities/toponyms).
  * Everything else falls back to legacy / in-memory paths.
  */
 export function canUseAdvancedSearchRpc(
   f: ContactListFilters,
+  // Kept for call-site compatibility (partial location is now handled by the RPC).
   opts?: { partialLocation?: boolean },
 ): boolean {
+  void opts;
   if (f.search?.trim()) return false;
   if (f.nameday_today || f.birthday_today) return false;
   if (f.source_ids.length || f.exclude_source_ids.length) return false;
   if (f.call_statuses.length > 1) return false;
-  if (opts?.partialLocation && (f.municipalities.length > 0 || f.toponyms.length > 0)) {
-    return false;
-  }
 
   const d = getDefaultContactFilters();
   const unsupportedKeys: (keyof ContactListFilters)[] = [
