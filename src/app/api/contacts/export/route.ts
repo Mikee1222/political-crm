@@ -48,6 +48,7 @@ type ExportContactRow = {
   tags?: string[] | null;
   notes?: string | null;
   created_at?: string | null;
+  group_count?: number;
   group_names?: string[];
 };
 
@@ -442,10 +443,16 @@ export async function GET(request: NextRequest) {
 
     let enriched: ExportContactRow[];
     try {
-      enriched = (await enrichContactsWithGroupCountsAndNames(
-        supabase,
-        rawRows,
-      )) as ExportContactRow[];
+      const first = rawRows[0];
+      const needsEnrichment =
+        rawRows.length > 0 &&
+        (first?.group_count === undefined || first?.group_count === null);
+      enriched = needsEnrichment
+        ? ((await enrichContactsWithGroupCountsAndNames(
+            supabase,
+            rawRows,
+          )) as ExportContactRow[])
+        : rawRows;
     } catch (err) {
       logSupabaseError(err, "enrichContactsWithGroupCountsAndNames");
       const msg =

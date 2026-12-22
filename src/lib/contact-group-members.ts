@@ -474,6 +474,8 @@ export type SearchContactsInGroupsFilteredRow = SearchContactsByGroupsPaginatedR
 export type SearchContactsAdvancedRow = SearchContactsInGroupsRow & {
   birth_year?: number | null;
   total_count: number;
+  group_count: number;
+  group_names: string[];
 };
 
 export type SearchContactsAdvancedParams = {
@@ -547,7 +549,10 @@ export async function countContactsInGroupsFast(
 export async function searchContactsAdvanced(
   supabase: SupabaseClient,
   opts: SearchContactsAdvancedParams,
-): Promise<{ contacts: SearchContactsInGroupsRow[]; total: number }> {
+): Promise<{
+  contacts: Array<SearchContactsInGroupsRow & { group_count?: number; group_names?: string[] }>;
+  total: number;
+}> {
   const {
     firstName,
     lastName,
@@ -604,6 +609,7 @@ export async function searchContactsAdvanced(
 
   const rows = (data ?? []) as SearchContactsAdvancedRow[];
   const total = rows.length > 0 ? Number(rows[0]!.total_count) : 0;
+  // Keep group_count / group_names from the RPC; only strip paging/meta fields.
   const contacts = rows.map(({ total_count: _total, birth_year: _by, ...contact }) => contact);
   return { contacts, total };
 }

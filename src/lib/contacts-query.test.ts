@@ -368,12 +368,16 @@ describe("searchContactsAdvanced", () => {
           first_name: "Μαρία",
           last_name: "Α",
           total_count: 2,
+          group_count: 1,
+          group_names: ["Ομάδα Α"],
         },
         {
           id: "2",
           first_name: "Μαρία",
           last_name: "Β",
           total_count: 2,
+          group_count: 0,
+          group_names: [],
         },
       ],
       error: null,
@@ -410,6 +414,8 @@ describe("searchContactsAdvanced", () => {
     expect(total).toBe(2);
     expect(contacts).toHaveLength(2);
     expect(contacts[0]).not.toHaveProperty("total_count");
+    expect(contacts[0]).toMatchObject({ group_count: 1, group_names: ["Ομάδα Α"] });
+    expect(contacts[1]).toMatchObject({ group_count: 0, group_names: [] });
   });
 
   it("group-only uses parallel fast count and skips RPC total", async () => {

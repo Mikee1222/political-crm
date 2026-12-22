@@ -399,9 +399,14 @@ export async function GET(request: NextRequest) {
       if (emptyInclude) {
         return emptyContactsResponse(comboboxMode, page, pageSize);
       }
-      const enriched = await timing.time("enrich", () =>
-        enrichContactsWithGroupCount(supabase, contacts),
-      );
+      // search_contacts_advanced now returns group_count + group_names; skip 2 extra DB round-trips.
+      const first = contacts[0] as Record<string, unknown> | undefined;
+      const needsEnrichment =
+        contacts.length > 0 &&
+        (first?.group_count === undefined || first?.group_count === null);
+      const enriched = needsEnrichment
+        ? await timing.time("enrich", () => enrichContactsWithGroupCount(supabase, contacts))
+        : contacts;
       if (f.exclude_group_ids.length) {
         debugExcludeGroupFilter("path", {
           route: "advanced-rpc",
