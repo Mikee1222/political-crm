@@ -8,7 +8,6 @@ import {
   peekMunicipalities,
   peekToponyms,
 } from "@/lib/geo-lists-cache";
-import { HqSelect } from "@/components/ui/hq-select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type { ElectoralDistrictRow } from "@/app/api/geo/electoral-districts/route";
 import type { ToponymListRow } from "@/app/api/toponyms/route";
@@ -50,6 +49,7 @@ export function ContactElectoralLocationEdit({
   const [municipalities, setMunicipalities] = useState<string[]>(cachedMunis ?? []);
   const [municipalitiesLoading, setMunicipalitiesLoading] = useState(!cachedMunis);
   const [districts, setDistricts] = useState<ElectoralDistrictRow[]>([]);
+  const [districtsLoading, setDistrictsLoading] = useState(true);
   const [toponyms, setToponyms] = useState<ToponymListRow[]>(cachedTops ?? []);
   const [toponymsLoading, setToponymsLoading] = useState(!cachedTops);
 
@@ -75,15 +75,26 @@ export function ContactElectoralLocationEdit({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
-      const r = await fetchWithTimeout("/api/geo/electoral-districts");
-      if (r.ok) {
-        const d = (await r.json()) as { districts?: ElectoralDistrictRow[] };
-        setDistricts(d.districts ?? []);
-      } else {
-        setDistricts([]);
+      try {
+        const r = await fetchWithTimeout("/api/geo/electoral-districts");
+        if (cancelled) return;
+        if (r.ok) {
+          const d = (await r.json()) as { districts?: ElectoralDistrictRow[] };
+          setDistricts(d.districts ?? []);
+        } else {
+          setDistricts([]);
+        }
+      } catch {
+        if (!cancelled) setDistricts([]);
+      } finally {
+        if (!cancelled) setDistrictsLoading(false);
       }
-    })().catch(() => setDistricts([]));
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -114,8 +125,16 @@ export function ContactElectoralLocationEdit({
   const selectedDistrictId = useMemo(() => {
     if (distId && districts.some((d) => d.id === distId)) return distId;
     const byName = districts.find((d) => d.name === dist);
-    return byName?.id ?? "";
+    return byName?.id ?? distId;
   }, [distId, dist, districts]);
+
+  const districtOptions = useMemo(() => {
+    const opts = districts.map((ed) => ({ value: ed.id, label: ed.name }));
+    if (selectedDistrictId && !opts.some((o) => o.value === selectedDistrictId) && dist) {
+      return [{ value: selectedDistrictId, label: dist }, ...opts];
+    }
+    return opts;
+  }, [districts, selectedDistrictId, dist]);
 
   const toponymNames = useMemo(() => toponyms.map((t) => t.name), [toponyms]);
 
@@ -148,25 +167,23 @@ export function ContactElectoralLocationEdit({
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
           <span className={labelClassName}>Εκλογικό Διαμέρισμα</span>
-          <HqSelect
+          <SearchableSelect
             className={inputClassName + " !pr-9"}
             value={selectedDistrictId}
-            onChange={(e) => {
-              const id = e.target.value || null;
-              const name = id ? (districts.find((d) => d.id === id)?.name ?? null) : null;
+            onChange={(id) => {
+              const name = id ? (districts.find((d) => d.id === id)?.name ?? dist) || null : null;
               patch({
-                electoral_district_id: id,
+                electoral_district_id: id || null,
                 electoral_district: name,
               });
             }}
-          >
-            <option value="">— Κανένα —</option>
-            {districts.map((ed) => (
-              <option key={ed.id} value={ed.id}>
-                {ed.name}
-              </option>
-            ))}
-          </HqSelect>
+            options={districtOptions}
+            placeholder="Επιλέξτε διαμέρισμα"
+            searchPlaceholder="Αναζήτηση εκλογικού διαμερίσματος..."
+            loading={districtsLoading}
+            loadingText="Φόρτωση διαμερισμάτων..."
+            emptyText="Δεν βρέθηκαν διαμερίσματα"
+          />
         </div>
 
         <div className="flex flex-col gap-2">

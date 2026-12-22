@@ -7,21 +7,30 @@ export type ElectoralDistrictOption = {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Canonical district labels such as "1Ο ΑΓΡΙΝΙΟΥ" — excludes imported legacy junk rows. */
-const CANONICAL_DISTRICT_NAME_RE = "^[1-9][0-9]*Ο ";
+/** PostgREST caps each response at 1000 rows — page through the full table. */
+const ELECTORAL_DISTRICTS_PAGE_SIZE = 1000;
 
 export async function fetchElectoralDistricts(
   supabase: SupabaseClient,
 ): Promise<ElectoralDistrictOption[]> {
-  const { data, error } = await supabase
-    .from("electoral_districts")
-    .select("id, name")
-    .filter("name", "match", CANONICAL_DISTRICT_NAME_RE)
-    .order("name");
-  if (error) {
-    throw new Error(error.message);
+  const rows: ElectoralDistrictOption[] = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await supabase
+      .from("electoral_districts")
+      .select("id, name")
+      .order("name")
+      .order("id")
+      .range(from, from + ELECTORAL_DISTRICTS_PAGE_SIZE - 1);
+    if (error) {
+      throw new Error(error.message);
+    }
+    const chunk = (data ?? []) as ElectoralDistrictOption[];
+    rows.push(...chunk);
+    if (chunk.length < ELECTORAL_DISTRICTS_PAGE_SIZE) break;
+    from += ELECTORAL_DISTRICTS_PAGE_SIZE;
   }
-  return (data ?? []) as ElectoralDistrictOption[];
+  return rows;
 }
 
 export function normalizeElectoralDistrictId(raw: unknown): string | null {

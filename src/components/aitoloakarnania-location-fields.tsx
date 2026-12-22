@@ -22,6 +22,7 @@ import type { ElectoralDistrictRow } from "@/app/api/geo/electoral-districts/rou
 import type { ToponymRow } from "@/app/api/geo/toponyms/route";
 
 export const OTHER_SETTLEMENT_LABEL = "+ Άλλο (χειροκίνητη εισαγωγή)";
+const NO_DISTRICT_LABEL = "— Κανένα —";
 
 function norm(s: string) {
   return s
@@ -192,9 +193,9 @@ type AitLocationFieldsProps = {
 function StaticAitLocationFields({ values, onChange, errorMunicipality }: AitLocationFieldsProps) {
   const muni = values.municipality?.trim() ?? "";
   const dist = values.electoral_district?.trim() ?? "";
-  const distId = values.electoral_district_id?.trim() ?? "";
   const top = values.toponym?.trim() ?? "";
   const [districts, setDistricts] = useState<ElectoralDistrictRow[]>([]);
+  const [districtsLoading, setDistrictsLoading] = useState(true);
 
   const muniList = useMemo(() => withLegacyOption(
     MUNICIPALITIES.map((x) => x.name),
@@ -202,19 +203,48 @@ function StaticAitLocationFields({ values, onChange, errorMunicipality }: AitLoc
   ), [muni]);
 
   useEffect(() => {
+    let cancelled = false;
     void fetchWithTimeout("/api/geo/electoral-districts")
       .then(async (r) => {
-        if (!r.ok) return;
+        if (cancelled) return;
+        if (!r.ok) {
+          setDistricts([]);
+          return;
+        }
         const d = (await r.json()) as { districts?: ElectoralDistrictRow[] };
         setDistricts(d.districts ?? []);
       })
-      .catch(() => setDistricts([]));
+      .catch(() => {
+        if (!cancelled) setDistricts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setDistrictsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const selectedDistrictId = useMemo(() => {
-    if (distId && districts.some((d) => d.id === distId)) return distId;
-    return districts.find((d) => d.name === dist)?.id ?? "";
-  }, [distId, dist, districts]);
+  const districtOptions = useMemo(
+    () => [NO_DISTRICT_LABEL, ...withLegacyOption(districts.map((d) => d.name), dist)],
+    [districts, dist],
+  );
+
+  const handleDistrictPick = useCallback(
+    (picked: string) => {
+      if (!picked || picked === NO_DISTRICT_LABEL) {
+        onChange({ ...values, electoral_district_id: null, electoral_district: null });
+        return;
+      }
+      const row = districts.find((d) => d.name === picked);
+      onChange({
+        ...values,
+        electoral_district_id: row?.id ?? values.electoral_district_id ?? null,
+        electoral_district: picked,
+      });
+    },
+    [districts, onChange, values],
+  );
 
   const preferredSettlements = useMemo(() => {
     if (dist) return getSettlements(muni, dist);
@@ -283,28 +313,17 @@ function StaticAitLocationFields({ values, onChange, errorMunicipality }: AitLoc
       />
 
       <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-      <div>
-        <label htmlFor="ait-dist" className={lux.label}>
-          Εκλογικό Διαμέρισμα
-        </label>
-        <select
-          id="ait-dist"
-          className={lux.input}
-          value={selectedDistrictId}
-          onChange={(e) => {
-            const id = e.target.value || null;
-            const name = id ? (districts.find((d) => d.id === id)?.name ?? null) : null;
-            onChange({ ...values, electoral_district_id: id, electoral_district: name });
-          }}
-        >
-          <option value="">— Κανένα —</option>
-          {districts.map((ed) => (
-            <option key={ed.id} value={ed.id}>
-              {ed.name}
-            </option>
-          ))}
-        </select>
-      </div>
+      <SearchableSelect
+        id="ait-dist"
+        label="Εκλογικό Διαμέρισμα"
+        value={dist}
+        onChange={handleDistrictPick}
+        options={districtOptions}
+        placeholder="Αναζήτηση εκλογικού διαμερίσματος..."
+        loading={districtsLoading}
+        loadingMessage="Φόρτωση διαμερισμάτων…"
+        emptyMessage="Δεν βρέθηκαν διαμερίσματα"
+      />
 
       <SearchableSelect
         id="ait-top"
@@ -349,6 +368,7 @@ function ApiAitLocationFields({ values, onChange, errorMunicipality }: AitLocati
   const [municipalitiesLoading, setMunicipalitiesLoading] = useState(!cachedMunis);
   const [geoMunicipalities, setGeoMunicipalities] = useState<MunicipalityRow[]>([]);
   const [districts, setDistricts] = useState<ElectoralDistrictRow[]>([]);
+  const [districtsLoading, setDistrictsLoading] = useState(true);
   const [allToponymNames, setAllToponymNames] = useState<string[]>(() =>
     cachedTops ? [...new Set(cachedTops.map((t) => t.name))].sort((a, b) => a.localeCompare(b, "el")) : [],
   );
@@ -419,15 +439,26 @@ function ApiAitLocationFields({ values, onChange, errorMunicipality }: AitLocati
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
-      const r = await fetchWithTimeout("/api/geo/electoral-districts");
-      if (r.ok) {
-        const d = (await r.json()) as { districts?: ElectoralDistrictRow[] };
-        setDistricts(d.districts ?? []);
-      } else {
-        setDistricts([]);
+      try {
+        const r = await fetchWithTimeout("/api/geo/electoral-districts");
+        if (cancelled) return;
+        if (r.ok) {
+          const d = (await r.json()) as { districts?: ElectoralDistrictRow[] };
+          setDistricts(d.districts ?? []);
+        } else {
+          setDistricts([]);
+        }
+      } catch {
+        if (!cancelled) setDistricts([]);
+      } finally {
+        if (!cancelled) setDistrictsLoading(false);
       }
-    })().catch(() => setDistricts([]));
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -451,6 +482,27 @@ function ApiAitLocationFields({ values, onChange, errorMunicipality }: AitLocati
   const muniList = useMemo(
     () => withLegacyOption(municipalityNames, muni),
     [municipalityNames, muni],
+  );
+
+  const districtOptions = useMemo(
+    () => [NO_DISTRICT_LABEL, ...withLegacyOption(districts.map((d) => d.name), dist)],
+    [districts, dist],
+  );
+
+  const handleDistrictPick = useCallback(
+    (picked: string) => {
+      if (!picked || picked === NO_DISTRICT_LABEL) {
+        onChange({ ...values, electoral_district_id: null, electoral_district: null });
+        return;
+      }
+      const row = districts.find((d) => d.name === picked);
+      onChange({
+        ...values,
+        electoral_district_id: row?.id ?? values.electoral_district_id ?? null,
+        electoral_district: picked,
+      });
+    },
+    [districts, onChange, values],
   );
 
   const settlementNames = useMemo(() => {
@@ -522,28 +574,17 @@ function ApiAitLocationFields({ values, onChange, errorMunicipality }: AitLocati
       />
 
       <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor="ait-dist-api" className={lux.label}>
-            Εκλογικό Διαμέρισμα
-          </label>
-          <select
-            id="ait-dist-api"
-            className={lux.input}
-            value={distId ?? ""}
-            onChange={(e) => {
-              const id = e.target.value || null;
-              const name = id ? (districts.find((d) => d.id === id)?.name ?? null) : null;
-              onChange({ ...values, electoral_district_id: id, electoral_district: name });
-            }}
-          >
-            <option value="">— Κανένα —</option>
-            {districts.map((ed) => (
-              <option key={ed.id} value={ed.id}>
-                {ed.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      <SearchableSelect
+        id="ait-dist-api"
+        label="Εκλογικό Διαμέρισμα"
+        value={dist}
+        onChange={handleDistrictPick}
+        options={districtOptions}
+        placeholder="Αναζήτηση εκλογικού διαμερίσματος..."
+        loading={districtsLoading}
+        loadingMessage="Φόρτωση διαμερισμάτων…"
+        emptyMessage="Δεν βρέθηκαν διαμερίσματα"
+      />
 
       <SearchableSelect
         id="ait-top-api"
