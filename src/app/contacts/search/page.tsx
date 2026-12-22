@@ -39,6 +39,7 @@ import { applyPrintRange } from "@/lib/print/transform";
 import type { PrintOptions, PrintRow } from "@/lib/print/types";
 import type { ContactGroupRow } from "@/lib/contact-groups";
 import {
+  applySavedFilterJson,
   cloneContactListFilters,
   contactFiltersToExportParams,
   contactFiltersToSearchParams,
@@ -47,6 +48,11 @@ import {
   searchParamsToFilters,
   type ContactListFilters,
 } from "@/lib/contacts-filters";
+import { buildGroupNameToIdMap } from "@/lib/contact-group-members";
+import {
+  SavedFilterPresetButtons,
+  type SavedFilterPreset,
+} from "@/components/contacts/saved-filter-preset-buttons";
 import { dedupeContactGroupsById } from "@/lib/contact-groups";
 import { lux } from "@/lib/luxury-styles";
 import { hasMinRole } from "@/lib/roles";
@@ -103,6 +109,9 @@ function ContactSearchPageInner() {
   const [loading, setLoading] = useState(false);
   const [slowSearch, setSlowSearch] = useState(false);
   const [groups, setGroups] = useState<ContactGroupRow[]>([]);
+  const [savedPresets, setSavedPresets] = useState<SavedFilterPreset[]>([]);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const groupNameLowerToId = useMemo(() => buildGroupNameToIdMap(groups), [groups]);
   const [sources, setSources] = useState<{ id: string; name: string }[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -206,10 +215,25 @@ function ContactSearchPageInner() {
         const d = (await r.json()) as { sources?: { id: string; name: string }[] };
         return d.sources ?? [];
       }),
-    ]).then(([g, s]) => {
-      setGroups(g);
-      setSources(s);
-    });
+      fetchWithTimeout("/api/saved-filters").then(async (r) => {
+        const d = (await r.json()) as { saved_filters?: SavedFilterPreset[] };
+        return (d.saved_filters ?? []).map((p) => ({
+          id: p.id,
+          name: p.name,
+          description: p.description ?? null,
+          filters: (p.filters ?? {}) as Record<string, unknown>,
+          is_default: Boolean(p.is_default),
+        }));
+      }),
+    ])
+      .then(([g, s, presets]) => {
+        setGroups(g);
+        setSources(s);
+        setSavedPresets(presets);
+      })
+      .catch(() => {
+        setSavedPresets([]);
+      });
   }, []);
 
   const groupNames = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
@@ -331,6 +355,7 @@ function ContactSearchPageInner() {
       setContacts([]);
       setTotal(0);
       setPage(1);
+      setActivePresetId(null);
       router.replace("/contacts/search", { scroll: false });
     };
     window.addEventListener(SEARCH_FRESH_EVENT, onFresh);
@@ -445,7 +470,8 @@ function ContactSearchPageInner() {
   }, [hasSearched, appliedFilters, page, loadResults, contactSearchFingerprint]);
 
   const runSearch = useCallback(
-    (f: ContactListFilters) => {
+    (f: ContactListFilters, opts?: { keepPreset?: boolean }) => {
+      if (!opts?.keepPreset) setActivePresetId(null);
       clearSearchSessionState(CONTACTS_SEARCH_STATE_KEY);
       clearContactsSearchNav();
       restoredFingerprintRef.current = null;
@@ -477,6 +503,7 @@ function ContactSearchPageInner() {
   };
 
   const clearFilters = () => {
+    setActivePresetId(null);
     clearSearchSessionState(CONTACTS_SEARCH_STATE_KEY);
     clearContactsSearchNav();
     restoredFingerprintRef.current = null;
@@ -820,6 +847,22 @@ function ContactSearchPageInner() {
 
             {/* Results */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden p-3 pb-20 sm:p-4 lg:p-5">
+          {!focusMode ? (
+            <SavedFilterPresetButtons
+              presets={savedPresets}
+              activePresetId={activePresetId}
+              onSelect={(p) => {
+                if (activePresetId === p.id) {
+                  clearFilters();
+                  return;
+                }
+                const resolved = applySavedFilterJson(p.filters, groupNameLowerToId);
+                runSearch({ ...resolved, search: draftFilters.search }, { keepPreset: true });
+                setActivePresetId(p.id);
+              }}
+            />
+          ) : null}
+
           <div className="max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-[var(--bg-primary)] max-lg:pb-1 max-lg:pt-1 lg:contents">
           <SearchResultsHeader
             count={total}

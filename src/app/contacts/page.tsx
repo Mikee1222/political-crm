@@ -35,12 +35,18 @@ import {
 import { MUNICIPALITIES } from "@/lib/aitoloakarnania-data";
 import { CONTACT_CALL_STATUS_OPTIONS } from "@/lib/call-status-options";
 import {
+  applySavedFilterJson,
   getDefaultContactFilters,
   searchParamsToFilters,
   buildContactsPageUrl,
   contactFiltersToSearchParams,
   type ContactListFilters,
 } from "@/lib/contacts-filters";
+import { buildGroupNameToIdMap } from "@/lib/contact-group-members";
+import {
+  SavedFilterPresetButtons,
+  type SavedFilterPreset,
+} from "@/components/contacts/saved-filter-preset-buttons";
 import { useProfile } from "@/contexts/profile-context";
 import { useContactTabs } from "@/contexts/contact-tabs-context";
 import { AitoloakarnaniaLocationFields } from "@/components/aitoloakarnania-location-fields";
@@ -839,6 +845,9 @@ function ContactsPage() {
   const [listTotal, setListTotal] = useState(0);
   const pageSize = 50;
   const [groups, setGroups] = useState<ContactGroupRow[]>([]);
+  const [savedPresets, setSavedPresets] = useState<SavedFilterPreset[]>([]);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const groupNameLowerToId = useMemo(() => buildGroupNameToIdMap(groups), [groups]);
   const [filterMunicipalities, setFilterMunicipalities] = useState<string[]>(() =>
     MUNICIPALITIES.map((m) => m.name),
   );
@@ -900,7 +909,9 @@ function ContactsPage() {
   );
 
   const patch = useCallback(
-    (p: Partial<ContactListFilters>) => {
+    (p: Partial<ContactListFilters>, opts?: { keepPreset?: boolean }) => {
+      const onlyPage = Object.keys(p).length > 0 && Object.keys(p).every((k) => k === "page");
+      if (!opts?.keepPreset && !onlyPage) setActivePresetId(null);
       setF((prev) => {
         const next: ContactListFilters = { ...prev, ...p };
         const anyNonPage = Object.keys(p).length > 0 && Object.keys(p).some((k) => k !== "page");
@@ -1025,6 +1036,30 @@ function ContactsPage() {
       if (seq === loadSeqRef.current) setListLoading(false);
     }
   }, [f, ageGroup, pageSize]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchWithTimeout("/api/saved-filters")
+      .then((r) => r.json())
+      .then((d: { saved_filters?: SavedFilterPreset[] }) => {
+        if (cancelled) return;
+        setSavedPresets(
+          (d.saved_filters ?? []).map((p) => ({
+            id: p.id,
+            name: p.name,
+            description: p.description ?? null,
+            filters: (p.filters ?? {}) as Record<string, unknown>,
+            is_default: Boolean(p.is_default),
+          })),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setSavedPresets([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Defer non-critical metadata off the contacts first-paint path.
   useEffect(() => {
@@ -1478,6 +1513,22 @@ function ContactsPage() {
           </Link>
         </div>
       </div>
+
+      <SavedFilterPresetButtons
+        presets={savedPresets}
+        activePresetId={activePresetId}
+        onSelect={(p) => {
+          if (activePresetId === p.id) {
+            setActivePresetId(null);
+            setSearchInput(getDefaultContactFilters().search);
+            patch(getDefaultContactFilters(), { keepPreset: true });
+            return;
+          }
+          setActivePresetId(p.id);
+          const resolved = applySavedFilterJson(p.filters, groupNameLowerToId);
+          patch({ ...resolved, search: searchInput }, { keepPreset: true });
+        }}
+      />
 
       {/* Outside PageHeader / filter card: both clip overflow, which would cut off the popover. */}
       <div className="relative z-30 flex justify-end">

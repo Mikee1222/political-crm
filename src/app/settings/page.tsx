@@ -194,8 +194,8 @@ export default function SettingsPage() {
   if (!canAccess) {
     return (
       <div className="w-full min-w-0 max-w-full overflow-x-hidden px-4 pb-24 md:px-0 md:pb-6">
-        <div className={lux.card + " w-full min-w-0 max-w-full !border-amber-500/40 !bg-[var(--status-noanswer-bg)] !shadow-sm"}>
-          <p className="text-sm text-[var(--status-noanswer-text)]">Δεν έχετε πρόσβαση.</p>
+        <div className="w-full min-w-0 max-w-full space-y-6">
+          <SavedFiltersSection isAdmin={false} />
         </div>
       </div>
     );
@@ -250,6 +250,8 @@ export default function SettingsPage() {
               <GoogleCalendarReturnHandler onConnected={loadInt} />
             </Suspense>
           )}
+
+          <SavedFiltersSection isAdmin={isAdmin} />
 
           {isAdmin && <AccessCodeSecuritySection />}
 
@@ -344,8 +346,6 @@ export default function SettingsPage() {
           {isAdmin && <GeographicDataSection />}
 
           {isAdmin && <ElectoralSettingsSection />}
-
-          <SavedFiltersSection isAdmin={isAdmin} />
         </>
       )}
 

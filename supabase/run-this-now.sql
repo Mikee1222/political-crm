@@ -188,7 +188,9 @@ create table if not exists public.saved_filters (
   description text,
   filters jsonb not null default '{}'::jsonb,
   created_by uuid references auth.users (id) on delete set null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  is_default boolean not null default false,
+  sort_order int not null default 0
 );
 create index if not exists idx_saved_filters_name on public.saved_filters (name);
 
