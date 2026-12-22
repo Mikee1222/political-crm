@@ -48,6 +48,7 @@ import {
   type GroupFilterResolution,
 } from "@/lib/contact-group-members";
 import { createServerTiming, withServerTimingHeaders } from "@/lib/server-timing";
+import { applyElectoralDistrictToContactPayload } from "@/lib/electoral-districts";
 export const dynamic = "force-dynamic";
 
 const SELECT_LIST =
@@ -784,6 +785,10 @@ export async function POST(request: NextRequest) {
     }
     const body = (await request.json()) as Record<string, unknown>;
     delete body.contact_code;
+    const districtErr = await applyElectoralDistrictToContactPayload(supabase, body);
+    if (districtErr) {
+      return NextResponse.json({ error: districtErr }, { status: 400 });
+    }
     if (typeof body.phone === "string" && !body.phone.trim()) {
       body.phone = null;
     }

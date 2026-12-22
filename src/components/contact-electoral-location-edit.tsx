@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { getDistrictsForMuni } from "@/lib/aitoloakarnania-data";
 import { fetchWithTimeout } from "@/lib/client-fetch";
 import {
   getMunicipalitiesCached,
@@ -11,13 +10,13 @@ import {
 } from "@/lib/geo-lists-cache";
 import { HqSelect } from "@/components/ui/hq-select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import type { MunicipalityRow } from "@/app/api/geo/municipalities/route";
 import type { ElectoralDistrictRow } from "@/app/api/geo/electoral-districts/route";
 import type { ToponymListRow } from "@/app/api/toponyms/route";
 
 export type ElectoralLocationValues = {
   municipality: string | null;
   electoral_district: string | null;
+  electoral_district_id: string | null;
   toponym: string | null;
 };
 
@@ -42,6 +41,7 @@ export function ContactElectoralLocationEdit({
 }: Props) {
   const muni = values.municipality?.trim() ?? "";
   const dist = values.electoral_district?.trim() ?? "";
+  const distId = values.electoral_district_id?.trim() ?? "";
   const top = values.toponym ?? "";
 
   const cachedMunis = peekMunicipalities();
@@ -49,7 +49,6 @@ export function ContactElectoralLocationEdit({
 
   const [municipalities, setMunicipalities] = useState<string[]>(cachedMunis ?? []);
   const [municipalitiesLoading, setMunicipalitiesLoading] = useState(!cachedMunis);
-  const [geoMunicipalities, setGeoMunicipalities] = useState<MunicipalityRow[]>([]);
   const [districts, setDistricts] = useState<ElectoralDistrictRow[]>([]);
   const [toponyms, setToponyms] = useState<ToponymListRow[]>(cachedTops ?? []);
   const [toponymsLoading, setToponymsLoading] = useState(!cachedTops);
@@ -77,36 +76,15 @@ export function ContactElectoralLocationEdit({
 
   useEffect(() => {
     void (async () => {
-      const r = await fetchWithTimeout("/api/geo/municipalities");
-      if (r.ok) {
-        const d = (await r.json()) as { municipalities?: MunicipalityRow[] };
-        setGeoMunicipalities(d.municipalities ?? []);
-      } else {
-        setGeoMunicipalities([]);
-      }
-    })().catch(() => setGeoMunicipalities([]));
-  }, []);
-
-  const muniId = useMemo(
-    () => geoMunicipalities.find((x) => x.name === muni)?.id ?? null,
-    [geoMunicipalities, muni],
-  );
-
-  useEffect(() => {
-    if (!muniId) {
-      setDistricts([]);
-      return;
-    }
-    void (async () => {
-      const r = await fetchWithTimeout(`/api/geo/electoral-districts?municipality_id=${muniId}`);
+      const r = await fetchWithTimeout("/api/geo/electoral-districts");
       if (r.ok) {
         const d = (await r.json()) as { districts?: ElectoralDistrictRow[] };
         setDistricts(d.districts ?? []);
       } else {
         setDistricts([]);
       }
-    })();
-  }, [muniId]);
+    })().catch(() => setDistricts([]));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,10 +111,11 @@ export function ContactElectoralLocationEdit({
     return withLegacyOption(municipalities, muni);
   }, [municipalities, muni]);
 
-  const districtOptions = useMemo(() => {
-    const base = districts.length > 0 ? districts.map((d) => d.name) : getDistrictsForMuni(muni).map((d) => d.name);
-    return withLegacyOption(base, dist);
-  }, [districts, muni, dist]);
+  const selectedDistrictId = useMemo(() => {
+    if (distId && districts.some((d) => d.id === distId)) return distId;
+    const byName = districts.find((d) => d.name === dist);
+    return byName?.id ?? "";
+  }, [distId, dist, districts]);
 
   const toponymNames = useMemo(() => toponyms.map((t) => t.name), [toponyms]);
 
@@ -155,7 +134,6 @@ export function ContactElectoralLocationEdit({
           onChange={(v) =>
             patch({
               municipality: v || null,
-              electoral_district: null,
             })
           }
           options={municipalityOptions.map((name) => ({ value: name, label: name }))}
@@ -167,60 +145,49 @@ export function ContactElectoralLocationEdit({
         />
       </div>
 
-      <div className="flex flex-col gap-2">
-        <span className={labelClassName}>Εκλογικό διαμέρισμα</span>
-        {districtOptions.length > 0 ? (
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <span className={labelClassName}>Εκλογικό Διαμέρισμα</span>
           <HqSelect
             className={inputClassName + " !pr-9"}
-            value={dist}
-            disabled={!muni}
-            onChange={(e) =>
+            value={selectedDistrictId}
+            onChange={(e) => {
+              const id = e.target.value || null;
+              const name = id ? (districts.find((d) => d.id === id)?.name ?? null) : null;
               patch({
-                electoral_district: e.target.value || null,
-              })
-            }
+                electoral_district_id: id,
+                electoral_district: name,
+              });
+            }}
           >
-            <option value="">Επιλέξτε ενότητα</option>
-            {districtOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            <option value="">— Κανένα —</option>
+            {districts.map((ed) => (
+              <option key={ed.id} value={ed.id}>
+                {ed.name}
               </option>
             ))}
           </HqSelect>
-        ) : (
-          <input
-            type="text"
-            className={inputClassName}
-            value={dist}
-            disabled={!muni}
-            placeholder={muni ? "Πληκτρολογήστε εκλ. διαμέρισμα" : "Πρώτα επιλέξτε δήμο"}
-            onChange={(e) =>
-              patch({
-                electoral_district: e.target.value || null,
-              })
-            }
-          />
-        )}
-      </div>
+        </div>
 
-      <div className="flex flex-col gap-2">
-        <span className={labelClassName}>Τοπωνύμιο / χωριό</span>
-        <SearchableSelect
-          className={inputClassName + " !pr-9"}
-          value={top}
-          onChange={(v) => patch({ toponym: v || null })}
-          options={toponymOptions.map((name) => ({ value: name, label: name }))}
-          placeholder="Επιλέξτε τοπωνύμιο"
-          searchPlaceholder="Αναζήτηση τοπωνυμίου..."
-          loading={toponymsLoading}
-          loadingText="Φόρτωση τοπωνυμίων..."
-          emptyText="Δεν βρέθηκαν τοπωνύμια"
-        />
-        {toponymNames.length > 0 && top && !toponymNames.includes(top.trim()) ? (
-          <p className="text-[11px] text-[var(--text-muted)]">
-            Τρέχουσα τιμή εκτός λίστας — μπορείτε να επιλέξετε άλλο τοπωνύμιο από τη λίστα.
-          </p>
-        ) : null}
+        <div className="flex flex-col gap-2">
+          <span className={labelClassName}>Τοπωνύμιο / χωριό</span>
+          <SearchableSelect
+            className={inputClassName + " !pr-9"}
+            value={top}
+            onChange={(v) => patch({ toponym: v || null })}
+            options={toponymOptions.map((name) => ({ value: name, label: name }))}
+            placeholder="Επιλέξτε τοπωνύμιο"
+            searchPlaceholder="Αναζήτηση τοπωνυμίου..."
+            loading={toponymsLoading}
+            loadingText="Φόρτωση τοπωνυμίων..."
+            emptyText="Δεν βρέθηκαν τοπωνύμια"
+          />
+          {toponymNames.length > 0 && top && !toponymNames.includes(top.trim()) ? (
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Τρέχουσα τιμή εκτός λίστας — μπορείτε να επιλέξετε άλλο τοπωνύμιο από τη λίστα.
+            </p>
+          ) : null}
+        </div>
       </div>
     </div>
   );

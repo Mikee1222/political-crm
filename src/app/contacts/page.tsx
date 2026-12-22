@@ -1937,6 +1937,7 @@ function CreateContactModal({
     political_stance: "",
     municipality: "",
     electoral_district: "",
+    electoral_district_id: "",
     toponym: "",
     spouse_name: "",
     nickname: "",
@@ -1971,6 +1972,7 @@ function CreateContactModal({
       .filter(Boolean),
     municipality: form.municipality || null,
     electoral_district: form.electoral_district || null,
+    electoral_district_id: form.electoral_district_id || null,
     toponym: form.toponym || null,
     father_name: form.father_name.trim() || null,
     mother_name: form.mother_name.trim() || null,
@@ -2152,6 +2154,7 @@ function CreateContactModal({
                 values={{
                   municipality: form.municipality,
                   electoral_district: form.electoral_district,
+                  electoral_district_id: form.electoral_district_id,
                   toponym: form.toponym,
                 }}
                 onChange={(v) =>
@@ -2159,6 +2162,7 @@ function CreateContactModal({
                     ...f,
                     municipality: v.municipality ?? "",
                     electoral_district: v.electoral_district ?? "",
+                    electoral_district_id: v.electoral_district_id ?? "",
                     toponym: v.toponym ?? "",
                   }))
                 }

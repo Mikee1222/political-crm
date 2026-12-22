@@ -156,6 +156,7 @@ type Contact = {
   birthday: string | null;
   municipality: string | null;
   electoral_district: string | null;
+  electoral_district_id?: string | null;
   toponym: string | null;
   call_status: string | null;
   notes: string | null;
@@ -419,6 +420,7 @@ function ContactDetailPage() {
   const [headerCopied, setHeaderCopied] = useState(false);
   const [groupOptions, setGroupOptions] = useState<ContactGroupRow[]>([]);
   const [availableSources, setAvailableSources] = useState<ContactSourceRow[]>([]);
+  const [electoralDistricts, setElectoralDistricts] = useState<{ id: string; name: string }[]>([]);
   const [contactSources, setContactSources] = useState<ContactSourceRow[]>([]);
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [sourcesSaving, setSourcesSaving] = useState(false);
@@ -745,6 +747,29 @@ function ContactDetailPage() {
     // Primitives only — `contact` identity updates on every fetch and would retrigger Alexandra sync in a loop.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setPageContext, id, contact?.id, contact?.first_name, contact?.last_name]);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    void (async () => {
+      try {
+        const r = await fetchWithTimeout("/api/geo/electoral-districts", { signal: ac.signal });
+        if (ac.signal.aborted) return;
+        if (!r.ok) {
+          setElectoralDistricts([]);
+          return;
+        }
+        const d = (await r.json()) as { districts?: { id: string; name: string }[] };
+        if (ac.signal.aborted) return;
+        setElectoralDistricts(d.districts ?? []);
+      } catch {
+        if (ac.signal.aborted) return;
+        setElectoralDistricts([]);
+      }
+    })();
+    return () => {
+      ac.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -1097,6 +1122,7 @@ function ContactDetailPage() {
       await patch({
         municipality: buf.municipality,
         electoral_district: buf.electoral_district,
+        electoral_district_id: buf.electoral_district_id || null,
         toponym: buf.toponym,
         political_stance: buf.political_stance,
         priority: buf.priority,
@@ -2154,6 +2180,7 @@ function ContactDetailPage() {
                       values={{
                         municipality: w.municipality,
                         electoral_district: w.electoral_district,
+                        electoral_district_id: w.electoral_district_id ?? null,
                         toponym: w.toponym,
                       }}
                       onChange={(v) =>
@@ -2161,6 +2188,7 @@ function ContactDetailPage() {
                           ...w,
                           municipality: v.municipality,
                           electoral_district: v.electoral_district,
+                          electoral_district_id: v.electoral_district_id,
                           toponym: v.toponym,
                         } as Contact)
                       }
@@ -2170,19 +2198,28 @@ function ContactDetailPage() {
                   </div>
                 ) : null}
                 {!(canEdit && editing === "electoral" && w)
-                  ? (["municipality", "electoral_district", "toponym"] as const).map((k) => {
-                      const labels: Record<typeof k, string> = {
-                        municipality: "Δήμος που ψηφίζει",
-                        electoral_district: "Εκλογικό διαμέρισμα",
-                        toponym: "Τοπωνύμιο/χωριό",
-                      };
-                      return (
-                        <div key={k} className={fieldGap}>
-                          <span className={lbl}>{labels[k]}</span>
-                          <p className={val}>{disp(c?.[k] as string | null)}</p>
-                        </div>
-                      );
-                    })
+                  ? (
+                    <>
+                      <div className={fieldGap + " sm:col-span-2"}>
+                        <span className={lbl}>Δήμος που ψηφίζει</span>
+                        <p className={val}>{disp(c?.municipality)}</p>
+                      </div>
+                      <div className={fieldGap}>
+                        <span className={lbl}>Εκλογικό Διαμέρισμα</span>
+                        <p className={val}>
+                          {disp(
+                            electoralDistricts.find((d) => d.id === c?.electoral_district_id)?.name ??
+                              c?.electoral_district ??
+                              null,
+                          )}
+                        </p>
+                      </div>
+                      <div className={fieldGap}>
+                        <span className={lbl}>Τοπωνύμιο/χωριό</span>
+                        <p className={val}>{disp(c?.toponym)}</p>
+                      </div>
+                    </>
+                  )
                   : null}
                 <div className={fieldGap + " sm:col-span-2"}>
                   <span className={lbl}>Δημοτολόγιο</span>

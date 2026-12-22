@@ -678,7 +678,7 @@ function DistModal({
       setMuni(munis[0]?.id ?? "");
     } else if (row) {
       setName(row.name);
-      setMuni(row.municipality_id);
+      setMuni(row.municipality_id ?? "");
     }
     setErr(null);
   }, [open, isAdd, row, munis]);

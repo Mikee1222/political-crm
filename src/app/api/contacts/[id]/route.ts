@@ -10,6 +10,7 @@ import { nextJsonError } from "@/lib/api-resilience";
 import { nameDayDateStringFromFirstName } from "@/lib/greek-namedays";
 import { resolveProfileNames } from "@/lib/profile-names";
 import { fieldDiff } from "@/lib/field-diff";
+import { applyElectoralDistrictToContactPayload } from "@/lib/electoral-districts";
 import {
   fetchAllGroupsForContact,
   normalizeGroupIdsInput,
@@ -189,6 +190,10 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   delete (body as { created_by?: unknown }).created_by;
   delete (body as { updated_by?: unknown }).updated_by;
   // Geo + electoral fields (including toponym) are persisted as sent by manager PATCH.
+  const districtErr = await applyElectoralDistrictToContactPayload(supabase, body);
+  if (districtErr) {
+    return NextResponse.json({ error: districtErr }, { status: 400 });
+  }
   if (!("name_day" in body) && body.first_name !== undefined) {
     const iso = nameDayDateStringFromFirstName(String(body.first_name));
     if (iso) body.name_day = iso;

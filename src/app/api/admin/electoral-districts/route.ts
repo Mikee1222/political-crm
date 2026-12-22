@@ -26,7 +26,7 @@ export async function GET() {
     const mMap = new Map((munis as { id: string; name: string }[] | null)?.map((m) => [m.id, m.name]) ?? []);
     const rows = (data as ElectoralDistrictRow[] | null)?.map((r) => ({
       ...r,
-      municipality_name: mMap.get(r.municipality_id) ?? null,
+      municipality_name: r.municipality_id ? (mMap.get(r.municipality_id) ?? null) : null,
     })) ?? [];
     return NextResponse.json({ districts: rows as ElectoralDistrictAdminRow[] });
   } catch (e) {

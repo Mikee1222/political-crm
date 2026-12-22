@@ -1,13 +1,14 @@
 import { quickAuthCheck } from "@/lib/crm-api-access";
 import { NextRequest, NextResponse } from "next/server";
 import { nextJsonError } from "@/lib/api-resilience";
+import { fetchElectoralDistricts } from "@/lib/electoral-districts";
 
 export const dynamic = "force-dynamic";
 
 export type ElectoralDistrictRow = {
   id: string;
   name: string;
-  municipality_id: string;
+  municipality_id: string | null;
   created_at: string;
 };
 
@@ -18,7 +19,13 @@ export async function GET(request: NextRequest) {
     const { supabase } = crm;
     const muniId = request.nextUrl.searchParams.get("municipality_id")?.trim();
     if (!muniId) {
-      return NextResponse.json({ error: "Υποχρεωτικό municipality_id" }, { status: 400 });
+      try {
+        const districts = await fetchElectoralDistricts(supabase);
+        return NextResponse.json({ districts });
+      } catch (fetchErr) {
+        const message = fetchErr instanceof Error ? fetchErr.message : "Αποτυχία φόρτωσης διαμερισμάτων";
+        return NextResponse.json({ error: message }, { status: 400 });
+      }
     }
     const { data, error } = await supabase
       .from("electoral_districts")
