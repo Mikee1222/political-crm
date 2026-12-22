@@ -78,8 +78,8 @@ export function ListDisplayControl({
           lux.btnSecondary,
           "inline-flex items-center gap-1.5 !rounded-lg !py-0 text-xs font-semibold",
           compactOnMobile
-            ? "h-11 min-h-[44px] w-11 min-w-[44px] justify-center !px-0 lg:!h-9 lg:!min-h-9 lg:!w-auto lg:!min-w-0 lg:!px-3"
-            : "h-11 min-h-[44px] !px-3.5 lg:!h-9 lg:!min-h-9",
+            ? "h-11 min-h-[44px] w-11 min-w-[44px] justify-center !px-0 sm:!h-9 sm:!min-h-9 sm:!w-auto sm:!min-w-0 sm:!px-3"
+            : "h-11 min-h-[44px] !px-3.5 sm:!h-9 sm:!min-h-9",
         )}
         aria-label="Εμφάνιση λιστών"
         title="Εμφάνιση"
@@ -95,7 +95,7 @@ export function ListDisplayControl({
       >
         <SlidersHorizontal className="h-4 w-4 shrink-0 lg:hidden" aria-hidden />
         <LayoutList className="hidden h-3.5 w-3.5 shrink-0 lg:inline" aria-hidden />
-        <span className={cn(compactOnMobile && "hidden lg:inline")}>Εμφάνιση</span>
+        <span className={cn(compactOnMobile && "hidden sm:inline")}>Εμφάνιση</span>
       </button>
 
       {open ? (

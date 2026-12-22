@@ -234,7 +234,7 @@ export default function RequestsPage() {
   const currentPage = Math.max(1, parseInt(f.page || "1", 10) || 1);
   const hiddenFilterCount = useMemo(() => countActiveHiddenRequestFilters(f), [f]);
 
-  const load = useCallback(async (opts?: { forceCounts?: boolean }) => {
+  const load = useCallback(async (opts?: { skipCache?: boolean; forceCounts?: boolean }) => {
     const q = new URLSearchParams();
     if (f.status) q.set("status", f.status);
     if (f.category) q.set("category", f.category);
@@ -246,30 +246,32 @@ export default function RequestsPage() {
     q.set("page_size", String(pageSize));
 
     const cacheKey = `requests:list:${q.toString()}`;
-    const cached = getClientTtlCache<{
-      rows: RequestRow[];
-      listTotal: number;
-      totalPages: number;
-    }>(cacheKey);
-    if (cached) {
-      setRows(cached.rows);
-      setListTotal(cached.listTotal);
-      setTotalPages(cached.totalPages);
-      setListLoading(false);
-      console.log(`[requests] client list cache HIT`);
-      // Still refresh counts once if empty (e.g. after soft nav).
-      if (!hasCountsRef.current) {
-        const countsCached = getClientTtlCache<{
-          statusCounts: Array<{ status: string; count: number }>;
-          totalCount: number;
-        }>("requests:counts");
-        if (countsCached) {
-          setStatusCounts(countsCached.statusCounts);
-          setTotalCount(countsCached.totalCount);
-          hasCountsRef.current = true;
+    if (!opts?.skipCache) {
+      const cached = getClientTtlCache<{
+        rows: RequestRow[];
+        listTotal: number;
+        totalPages: number;
+      }>(cacheKey);
+      if (cached) {
+        setRows(cached.rows);
+        setListTotal(cached.listTotal);
+        setTotalPages(cached.totalPages);
+        setListLoading(false);
+        console.log(`[requests] client list cache HIT`);
+        // Still refresh counts once if empty (e.g. after soft nav).
+        if (!hasCountsRef.current) {
+          const countsCached = getClientTtlCache<{
+            statusCounts: Array<{ status: string; count: number }>;
+            totalCount: number;
+          }>("requests:counts");
+          if (countsCached) {
+            setStatusCounts(countsCached.statusCounts);
+            setTotalCount(countsCached.totalCount);
+            hasCountsRef.current = true;
+          }
         }
+        return;
       }
-      return;
     }
 
     const skipCounts = !opts?.forceCounts && hasCountsRef.current;
@@ -599,13 +601,17 @@ export default function RequestsPage() {
         </div>
       ) : null}
 
-      <NewRequestModal open={createOpen} onClose={() => setCreateOpen(false)} onCreated={load} />
+      <NewRequestModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => load({ skipCache: true, forceCounts: true })}
+      />
       {selected && (
         <EditRequestModal
           request={selected}
           canDelete={canDelete}
           onClose={() => setSelected(null)}
-          onSaved={load}
+          onSaved={() => load({ skipCache: true, forceCounts: true })}
         />
       )}
     </div>
@@ -873,6 +879,9 @@ function EditRequestModal({
 }) {
   const { showToast } = useFormToast();
   const [categories, setCategories] = useState<string[]>([]);
+  const [staffUsers, setStaffUsers] = useState<
+    { id: string; email: string; full_name: string | null }[]
+  >([]);
   const [form, setForm] = useState({
     title: request.title,
     description: request.description ?? "",
@@ -883,7 +892,7 @@ function EditRequestModal({
     request.priority === "Urgent"
       ? request.priority
       : "Medium") as "High" | "Medium" | "Low" | "Urgent",
-    assigned_to: request.assigned_to ?? "",
+    assigned_to: (request.assigned_to ?? "") as string | null,
   });
   const [saving, setSaving] = useState(false);
 
@@ -896,6 +905,15 @@ function EditRequestModal({
       }
     })();
   }, []);
+
+  useEffect(() => {
+    fetch("/api/admin/users")
+      .then((r) => r.json())
+      .then((d: { users?: { id: string; email: string; full_name: string | null }[] }) =>
+        setStaffUsers(d.users ?? []),
+      )
+      .catch(() => setStaffUsers([]));
+  }, [request.id]);
 
   const save = async () => {
     setSaving(true);
@@ -1023,12 +1041,22 @@ function EditRequestModal({
         </div>
         <div>
           <label className={lux.label}>Ανάθεση</label>
-          <input
+          <select
             className={lux.input}
-            value={form.assigned_to}
-            placeholder="Όνομα υπευθύνου"
-            onChange={(e) => setForm({ ...form, assigned_to: e.target.value })}
-          />
+            value={form.assigned_to ?? ""}
+            onChange={(e) => setForm({ ...form, assigned_to: e.target.value || null })}
+          >
+            <option value="">— Χωρίς ανάθεση —</option>
+            {form.assigned_to &&
+            !staffUsers.some((u) => (u.full_name?.trim() || u.email) === form.assigned_to) ? (
+              <option value={form.assigned_to}>{form.assigned_to}</option>
+            ) : null}
+            {staffUsers.map((u) => (
+              <option key={u.id} value={u.full_name?.trim() || u.email}>
+                {u.full_name?.trim() || u.email}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
       {canDelete ? (
