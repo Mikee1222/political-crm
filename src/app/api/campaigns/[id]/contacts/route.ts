@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { forbidden } from "@/lib/auth-helpers";
 import { hasMinRole } from "@/lib/roles";
 import { nextJsonError } from "@/lib/api-resilience";
+import { automatedOutreachBlockReason } from "@/lib/contact-outreach-eligibility";
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: { id: string } };
@@ -32,11 +33,17 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 
     const { data: contact, error: conErr } = await crm.supabase
       .from("contacts")
-      .select("id")
+      .select("id, is_dead, no_auto_contact")
       .eq("id", contact_id)
       .maybeSingle();
     if (conErr || !contact) {
       return NextResponse.json({ error: "Η επαφή δεν βρέθηκε" }, { status: 404 });
+    }
+    const blockReason = automatedOutreachBlockReason(
+      contact as { is_dead?: boolean | null; no_auto_contact?: boolean | null },
+    );
+    if (blockReason) {
+      return NextResponse.json({ error: blockReason }, { status: 400 });
     }
 
     const { error: insErr } = await crm.supabase.from("campaign_contacts").insert({

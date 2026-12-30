@@ -32,6 +32,12 @@ const BADGE_DEFS = [
     className:
       "border-zinc-500/45 bg-zinc-950/90 text-zinc-100 [data-theme='light']:border-zinc-500/40 [data-theme='light']:bg-zinc-800 [data-theme='light']:text-zinc-50",
   },
+  {
+    key: "noAutoContact" as const,
+    label: "Χωρίς αυτόματη επικοινωνία",
+    className:
+      "border-orange-500/45 bg-orange-950/85 text-orange-100 [data-theme='light']:border-orange-600/35 [data-theme='light']:bg-orange-100 [data-theme='light']:text-orange-950",
+  },
 ] as const;
 
 export function ContactStatusBadges({

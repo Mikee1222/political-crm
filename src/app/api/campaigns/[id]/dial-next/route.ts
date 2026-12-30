@@ -13,6 +13,7 @@ import { getRetellAgentIdForCampaign } from "@/lib/campaign-retell-agent";
 import { clampConcurrentLines } from "@/lib/campaign-concurrent-lines";
 import { cleanExpiredPendingCalls } from "@/lib/pending-call-cleanup";
 import { getRetellLiveCallCount } from "@/lib/retell-live-calls";
+import { automatedOutreachBlockReason } from "@/lib/contact-outreach-eligibility";
 
 export const dynamic = "force-dynamic";
 
@@ -129,7 +130,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   const dialOne = async (contactId: string): Promise<DialResult> => {
     const { data: contact, error: contactErr } = await supabase
       .from("contacts")
-      .select("id, first_name, last_name, phone, phone2, landline")
+      .select("id, first_name, last_name, phone, phone2, landline, is_dead, no_auto_contact")
       .eq("id", contactId)
       .single();
     if (contactErr || !contact) {
@@ -142,7 +143,13 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       phone: string | null;
       phone2: string | null;
       landline: string | null;
+      is_dead: boolean | null;
+      no_auto_contact: boolean | null;
     };
+    const blockReason = automatedOutreachBlockReason(row);
+    if (blockReason) {
+      return { contact_id: contactId, ok: false, error: blockReason };
+    }
 
     // 1) Insert Pending before Retell so the queue / webhook can track the attempt.
     const pending = await insertPendingCampaignCall(supabase, contactId, campaignId);

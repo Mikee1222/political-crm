@@ -3,6 +3,7 @@ import { requireManagerEmail } from "@/lib/email-api-auth";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { EmailTemplates, getPublicBaseUrl, sendResendEmail } from "@/lib/email";
 import { nextJsonError } from "@/lib/api-resilience";
+import { isEligibleForAutomatedOutreach } from "@/lib/contact-outreach-eligibility";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
     const admin = createServiceClient();
     let q = admin
       .from("contacts")
-      .select("id, email, first_name, last_name")
+      .select("id, email, first_name, last_name, is_dead, no_auto_contact")
       .not("email", "is", null)
       .neq("email", "");
     if (groupId) {
@@ -30,11 +31,17 @@ export async function POST(request: NextRequest) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
-    const list = (rows ?? []) as { id: string; email: string }[];
+    const list = (rows ?? []) as {
+      id: string;
+      email: string;
+      is_dead: boolean | null;
+      no_auto_contact: boolean | null;
+    }[];
     const unsub = `${getPublicBaseUrl()}/profile`;
     const tpl = EmailTemplates.newsletter(subject, html, unsub);
     let sent = 0;
     for (const r of list) {
+      if (!isEligibleForAutomatedOutreach(r)) continue;
       const em = String(r.email ?? "").trim();
       if (!em) continue;
       const res = await sendResendEmail({

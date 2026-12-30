@@ -31,17 +31,20 @@ export type CampaignPhoneTotals = {
   assignedCount: number;
 };
 
-type AssignedPhoneRow = {
-  contact_id: string;
-  contacts:
-    | { phone: string | null; phone2: string | null; landline: string | null }
-    | { phone: string | null; phone2: string | null; landline: string | null }[]
-    | null;
+type AssignedPhoneContact = {
+  phone: string | null;
+  phone2: string | null;
+  landline: string | null;
+  is_dead?: boolean | null;
+  no_auto_contact?: boolean | null;
 };
 
-function unwrapContact(
-  c: AssignedPhoneRow["contacts"],
-): { phone: string | null; phone2: string | null; landline: string | null } | null {
+type AssignedPhoneRow = {
+  contact_id: string;
+  contacts: AssignedPhoneContact | AssignedPhoneContact[] | null;
+};
+
+function unwrapContact(c: AssignedPhoneRow["contacts"]): AssignedPhoneContact | null {
   if (!c) return null;
   return Array.isArray(c) ? c[0] ?? null : c;
 }
@@ -54,7 +57,7 @@ export async function fetchAllCampaignContactPhoneRows(
   return fetchRowsInBatches<AssignedPhoneRow>((from, to) =>
     supabase
       .from("campaign_contacts")
-      .select("contact_id, contacts ( phone, phone2, landline )")
+      .select("contact_id, contacts ( phone, phone2, landline, is_dead, no_auto_contact )")
       .eq("campaign_id", campaignId)
       .order("added_at", { ascending: true })
       .order("contact_id", { ascending: true })

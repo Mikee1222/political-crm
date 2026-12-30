@@ -11,6 +11,7 @@ export type ContactForAutoFlags = {
   is_dead?: boolean | null;
   /** Legacy / import alias for is_dead */
   dead?: boolean | null;
+  no_auto_contact?: boolean | null;
   contact_groups?: { name?: string | null } | null;
   all_groups?: { name?: string | null }[];
   group_names?: string[];
@@ -21,6 +22,7 @@ export type ContactAutoFlags = {
   noLandline: boolean;
   noEmail: boolean;
   deceased: boolean;
+  noAutoContact: boolean;
 };
 
 function phoneFields(contact: ContactForAutoFlags): string[] {
@@ -70,5 +72,6 @@ export function getContactAutoFlags(contact: ContactForAutoFlags): ContactAutoFl
     noLandline: !contactHasGreekLandline(contact),
     noEmail: !String(contact.email ?? "").trim(),
     deceased: isContactDeceased(contact),
+    noAutoContact: contact.no_auto_contact === true,
   };
 }

@@ -20,6 +20,7 @@ export type ContactSearchResult = {
   landline?: string | null;
   email?: string | null;
   is_dead?: boolean | null;
+  no_auto_contact?: boolean | null;
   group_names?: string[];
   municipality: string | null;
   father_name?: string | null;

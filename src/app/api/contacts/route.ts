@@ -49,14 +49,15 @@ import {
 } from "@/lib/contact-group-members";
 import { createServerTiming, withServerTimingHeaders } from "@/lib/server-timing";
 import { applyElectoralDistrictToContactPayload } from "@/lib/electoral-districts";
+import { attachNoAutoContactFlags } from "@/lib/contact-outreach-eligibility";
 export const dynamic = "force-dynamic";
 
 const SELECT_LIST =
-  "id, first_name, last_name, phone, phone2, landline, email, area, municipality, toponym, gender, call_status, priority, tags, nickname, contact_code, age, political_stance, group_id, birthday, predicted_score, is_volunteer, volunteer_role, volunteer_area, volunteer_since, language, last_contacted_at, father_name, name_day, is_dead, electoral_district, may_not_have_mobile, may_not_have_landline, may_not_have_email, contact_groups!contacts_group_id_fkey ( id, name, color, description, year )";
+  "id, first_name, last_name, phone, phone2, landline, email, area, municipality, toponym, gender, call_status, priority, tags, nickname, contact_code, age, political_stance, group_id, birthday, predicted_score, is_volunteer, volunteer_role, volunteer_area, volunteer_since, language, last_contacted_at, father_name, name_day, is_dead, no_auto_contact, electoral_district, may_not_have_mobile, may_not_have_landline, may_not_have_email, contact_groups!contacts_group_id_fkey ( id, name, color, description, year )";
 
 /** Flat select for batch id queries — no embeds (avoids PostgREST filter issues). */
 const SELECT_LIST_BATCH =
-  "id, first_name, last_name, phone, phone2, landline, email, area, municipality, toponym, gender, call_status, priority, tags, nickname, contact_code, age, political_stance, group_id, birthday, predicted_score, is_volunteer, volunteer_role, volunteer_area, volunteer_since, language, last_contacted_at, father_name, name_day, is_dead, electoral_district, may_not_have_mobile, may_not_have_landline, may_not_have_email, created_at";
+  "id, first_name, last_name, phone, phone2, landline, email, area, municipality, toponym, gender, call_status, priority, tags, nickname, contact_code, age, political_stance, group_id, birthday, predicted_score, is_volunteer, volunteer_role, volunteer_area, volunteer_since, language, last_contacted_at, father_name, name_day, is_dead, no_auto_contact, electoral_district, may_not_have_mobile, may_not_have_landline, may_not_have_email, created_at";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type QueryBuilder = any;
@@ -118,10 +119,11 @@ async function enrichContactsWithGroupCount(
   rows: Array<Record<string, unknown>>,
 ) {
   if (!rows.length) return rows;
-  return enrichContactsWithGroupCountsAndNames(
+  const withGroups = await enrichContactsWithGroupCountsAndNames(
     supabase,
     rows as { id: string; group_id?: string | null }[],
   );
+  return attachNoAutoContactFlags(supabase, withGroups);
 }
 
 function emptyContactsResponse(comboboxMode: boolean, page: number, pageSize: number) {
@@ -406,9 +408,13 @@ export async function GET(request: NextRequest) {
       const needsEnrichment =
         contacts.length > 0 &&
         (first?.group_count === undefined || first?.group_count === null);
-      const enriched = needsEnrichment
+      const withGroups = needsEnrichment
         ? await timing.time("enrich", () => enrichContactsWithGroupCount(supabase, contacts))
         : contacts;
+      const enriched = await attachNoAutoContactFlags(
+        supabase,
+        withGroups as Array<{ id: string } & Record<string, unknown>>,
+      );
       if (f.exclude_group_ids.length) {
         debugExcludeGroupFilter("path", {
           route: "advanced-rpc",

@@ -6,6 +6,7 @@ import { hasMinRole } from "@/lib/roles";
 import { insertPendingCampaignCall } from "@/lib/campaign-pending-call";
 import { executeRetellCreatePhoneCall } from "@/lib/retell-execute-outbound";
 import { getRetellAgentIdForCampaign } from "@/lib/campaign-retell-agent";
+import { automatedOutreachBlockReason } from "@/lib/contact-outreach-eligibility";
 export const dynamic = 'force-dynamic';
 
 const bodySchema = z.object({
@@ -42,7 +43,7 @@ export async function POST(request: NextRequest) {
 
   const { data: contact, error: contactError } = await supabase
     .from("contacts")
-    .select("id, first_name, last_name, phone, call_status")
+    .select("id, first_name, last_name, phone, call_status, is_dead, no_auto_contact")
     .eq("id", contact_id)
     .maybeSingle();
 
@@ -52,7 +53,18 @@ export async function POST(request: NextRequest) {
       { status: 404 },
     );
   }
-  const row = contact as { id: string; first_name: string | null; last_name: string | null; phone: string | null };
+  const row = contact as {
+    id: string;
+    first_name: string | null;
+    last_name: string | null;
+    phone: string | null;
+    is_dead: boolean | null;
+    no_auto_contact: boolean | null;
+  };
+  const blockReason = automatedOutreachBlockReason(row);
+  if (blockReason) {
+    return NextResponse.json({ error: blockReason }, { status: 400 });
+  }
   const overrideAgent = campaign_id
     ? await getRetellAgentIdForCampaign(supabase, campaign_id)
     : null;

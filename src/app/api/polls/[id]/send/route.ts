@@ -7,6 +7,7 @@ import { sendResendEmail } from "@/lib/email";
 import { sendWhatsAppMessage, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { nextJsonError } from "@/lib/api-resilience";
+import { isEligibleForAutomatedOutreach } from "@/lib/contact-outreach-eligibility";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ export async function POST(
     }
     const { data: members, error: me } = await supabase
       .from("contacts")
-      .select("id, first_name, email, phone")
+      .select("id, first_name, email, phone, is_dead, no_auto_contact")
       .eq("group_id", gid);
     if (me) {
       return NextResponse.json({ error: me.message }, { status: 400 });
@@ -43,7 +44,15 @@ export async function POST(
     let emailN = 0;
     let waN = 0;
     for (const row of members ?? []) {
-      const c = row as { id: string; first_name: string; email: string | null; phone: string | null };
+      const c = row as {
+        id: string;
+        first_name: string;
+        email: string | null;
+        phone: string | null;
+        is_dead: boolean | null;
+        no_auto_contact: boolean | null;
+      };
+      if (!isEligibleForAutomatedOutreach(c)) continue;
       const link = `${base}/poll/${pollId}?contact=${c.id}`;
       if (c.email?.includes("@")) {
         const subj = `Δημοσκόπηση: ${(poll as { title: string }).title}`;

@@ -32,6 +32,7 @@ describe("getContactAutoFlags", () => {
       noLandline: false,
       noEmail: false,
       deceased: false,
+      noAutoContact: false,
     });
 
     expect(
@@ -60,5 +61,11 @@ describe("getContactAutoFlags", () => {
         group_names: ["Άλλη", "απεβίωσε"],
       }),
     ).toBe(true);
+  });
+
+  it("marks no-auto-contact only when the flag is true", () => {
+    expect(getContactAutoFlags({ no_auto_contact: true }).noAutoContact).toBe(true);
+    expect(getContactAutoFlags({ no_auto_contact: false }).noAutoContact).toBe(false);
+    expect(getContactAutoFlags({}).noAutoContact).toBe(false);
   });
 });

@@ -5,6 +5,10 @@ import { hasMinRole } from "@/lib/roles";
 import { buildPredictiveCallList, type PredictiveRow } from "@/lib/predictive-call-list";
 import { todayYmdAthens } from "@/lib/athens-ranges";
 import { nextJsonError } from "@/lib/api-resilience";
+import {
+  fetchContactOutreachFlagsByIds,
+  isEligibleForAutomatedOutreach,
+} from "@/lib/contact-outreach-eligibility";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -56,7 +60,7 @@ export async function GET() {
 
     const { data: contacts, error: cErr } = await supabase
       .from("contacts")
-      .select("id, first_name, last_name, phone, municipality")
+      .select("id, first_name, last_name, phone, municipality, is_dead, no_auto_contact")
       .in("id", filtered);
     if (cErr) {
       return NextResponse.json({ error: cErr.message }, { status: 400 });
@@ -69,6 +73,14 @@ export async function GET() {
       const sc = scoreMap[id];
       const c = byId.get(id);
       if (!c || !sc) continue;
+      if (
+        !isEligibleForAutomatedOutreach({
+          is_dead: c.is_dead as boolean | null,
+          no_auto_contact: c.no_auto_contact as boolean | null,
+        })
+      ) {
+        continue;
+      }
       rank += 1;
       list.push({
         rank,
@@ -109,8 +121,16 @@ export async function POST() {
     const skipped = new Set((skipRows ?? []).map((r) => (r as { contact_id: string }).contact_id));
 
     const rows = await buildPredictiveCallList(supabase, { skipContactIds: skipped });
-    const contact_ids = rows.map((r) => r.contact_id);
-    const scores = scoresToJson(rows);
+    const { flags, error: flagErr } = await fetchContactOutreachFlagsByIds(
+      supabase,
+      rows.map((r) => r.contact_id),
+    );
+    if (flagErr) {
+      return NextResponse.json({ error: flagErr }, { status: 400 });
+    }
+    const eligibleRows = rows.filter((r) => isEligibleForAutomatedOutreach(flags.get(r.contact_id)));
+    const contact_ids = eligibleRows.map((r) => r.contact_id);
+    const scores = scoresToJson(eligibleRows);
 
     const { error: upErr } = await supabase.from("daily_call_lists").upsert(
       {
@@ -125,7 +145,11 @@ export async function POST() {
       return NextResponse.json({ error: upErr.message }, { status: 400 });
     }
 
-    return NextResponse.json({ date: ymd, list: rows, ok: true });
+    return NextResponse.json({
+      date: ymd,
+      list: eligibleRows.map((r, i) => ({ ...r, rank: i + 1 })),
+      ok: true,
+    });
   } catch (e) {
     console.error("[api/data-tools/predictive-list POST]", e);
     return nextJsonError();

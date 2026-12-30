@@ -177,6 +177,9 @@ type Contact = {
   last_contacted_by?: string | null;
   dimotologio?: string | null;
   is_dead?: boolean | null;
+  no_auto_contact?: boolean | null;
+  needs_confirmation?: boolean | null;
+  import_note?: string | null;
   contact_groups?: Pick<ContactGroupRow, "id" | "name" | "color" | "description" | "year"> | null;
   all_groups?: Pick<ContactGroupRow, "id" | "name" | "color" | "description" | "year">[];
 };
@@ -1597,6 +1600,17 @@ function ContactDetailPage() {
               </div>
             </div>
             <ContactStatusBadges contact={c} />
+            {c.needs_confirmation ? (
+              <span className="inline-flex items-center rounded-full border border-amber-500/45 bg-amber-950/85 px-2 py-0.5 text-[11px] font-semibold text-amber-100 [data-theme='light']:border-amber-600/35 [data-theme='light']:bg-amber-100 [data-theme='light']:text-amber-950">
+                Προς επιβεβαίωση
+              </span>
+            ) : null}
+            {c.import_note?.trim() ? (
+              <p className="max-w-xl text-sm leading-snug text-[var(--text-secondary)]">
+                <span className="font-semibold text-[var(--text-label)]">Σημείωση εισαγωγής: </span>
+                {c.import_note.trim()}
+              </p>
+            ) : null}
             <div
               className="h-0.5 w-14 rounded-full bg-gradient-to-r from-[var(--accent-gold)] to-transparent"
               aria-hidden

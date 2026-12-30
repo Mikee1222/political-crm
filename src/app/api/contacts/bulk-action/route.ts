@@ -7,6 +7,10 @@ import { createServiceClient } from "@/lib/supabase/admin";
 import { nextJsonError } from "@/lib/api-resilience";
 import { sendWhatsAppMessage, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { upsertContactGroupMemberships } from "@/lib/contact-group-members";
+import {
+  filterContactIdsForAutomatedCampaign,
+  isEligibleForAutomatedOutreach,
+} from "@/lib/contact-outreach-eligibility";
 export const dynamic = 'force-dynamic';
 const schema = z.object({
   contact_ids: z.array(z.string()).min(1),
@@ -89,10 +93,18 @@ export async function POST(request: NextRequest) {
     if (!value) return NextResponse.json({ error: "Άκυρη καμπάνια" }, { status: 400 });
     const { data: camp, error: e1 } = await supabase.from("campaigns").select("id, name").eq("id", value).maybeSingle();
     if (e1 || !camp) return NextResponse.json({ error: "Η καμπάνια δεν βρέθηκε" }, { status: 400 });
-    const rows = contact_ids.map((contact_id) => ({ campaign_id: value, contact_id }));
+    const eligible = await filterContactIdsForAutomatedCampaign(supabase, contact_ids);
+    if (eligible.error) return NextResponse.json({ error: eligible.error }, { status: 400 });
+    if (!eligible.ids.length) {
+      return NextResponse.json(
+        { error: "Καμία επαφή δεν μπορεί να προστεθεί (απεβιώσασα ή χωρίς αυτόματη επικοινωνία)" },
+        { status: 400 },
+      );
+    }
+    const rows = eligible.ids.map((contact_id) => ({ campaign_id: value, contact_id }));
     const { error: e2 } = await supabase.from("campaign_contacts").upsert(rows, { onConflict: "campaign_id,contact_id" });
     if (e2) return NextResponse.json({ error: e2.message }, { status: 400 });
-    return NextResponse.json({ ok: true, added: contact_ids.length, campaign: camp.name });
+    return NextResponse.json({ ok: true, added: eligible.ids.length, campaign: camp.name });
   }
 
   if (action === "delete") {
@@ -113,15 +125,22 @@ export async function POST(request: NextRequest) {
     }
     const { data: list, error: le } = await supabase
       .from("contacts")
-      .select("id, phone")
+      .select("id, phone, is_dead, no_auto_contact")
       .in("id", contact_ids);
     if (le) {
       return NextResponse.json({ error: le.message }, { status: 400 });
     }
     let sent = 0;
     for (const row of list ?? []) {
-      const phone = (row as { phone: string | null }).phone;
-      const cid = (row as { id: string }).id;
+      const typed = row as {
+        id: string;
+        phone: string | null;
+        is_dead: boolean | null;
+        no_auto_contact: boolean | null;
+      };
+      if (!isEligibleForAutomatedOutreach(typed)) continue;
+      const phone = typed.phone;
+      const cid = typed.id;
       if (!phone?.trim()) continue;
       const r = await sendWhatsAppMessage(phone, message);
       if (r.ok) {

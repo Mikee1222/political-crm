@@ -8,6 +8,7 @@ import {
   REQUEST_STATUS_OPEN,
 } from "@/lib/request-statuses";
 import { fetchRowsInBatches } from "@/lib/supabase-batch";
+import { isEligibleForAutomatedOutreach } from "@/lib/contact-outreach-eligibility";
 
 export type ScoreBreakdown = { points: number; reason: string };
 
@@ -94,11 +95,13 @@ export async function buildPredictiveCallList(
     call_status: string | null;
     birthday: string | null;
     last_contacted_at: string | null;
+    is_dead: boolean | null;
+    no_auto_contact: boolean | null;
   }>((from, to) =>
     supabase
       .from("contacts")
       .select(
-        "id, first_name, last_name, phone, phone2, landline, municipality, call_status, birthday, last_contacted_at",
+        "id, first_name, last_name, phone, phone2, landline, municipality, call_status, birthday, last_contacted_at, is_dead, no_auto_contact",
       )
       .range(from, to),
   );
@@ -125,6 +128,7 @@ export async function buildPredictiveCallList(
 
   for (const c of contacts) {
     if (options?.skipContactIds?.has(c.id)) continue;
+    if (!isEligibleForAutomatedOutreach(c)) continue;
 
     const dialPhone = c.phone || c.phone2 || c.landline;
     const breakdown: ScoreBreakdown[] = [];

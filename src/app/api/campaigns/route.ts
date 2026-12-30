@@ -15,6 +15,7 @@ import {
 import { nextJsonError } from "@/lib/api-resilience";
 import { clampConcurrentLines } from "@/lib/campaign-concurrent-lines";
 import { resolveRetellAgentName } from "@/lib/campaign-retell-agent";
+import { filterContactIdsForAutomatedCampaign } from "@/lib/contact-outreach-eligibility";
 export const dynamic = "force-dynamic";
 
 const CAMPAIGN_LIST_SELECT =
@@ -264,7 +265,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Manual selections UNION filter matches.
-    const contactIds = [...new Set([...filterIds, ...manualIds])];
+    const unionIds = [...new Set([...filterIds, ...manualIds])];
+    const eligible = await filterContactIdsForAutomatedCampaign(supabase, unionIds);
+    if (eligible.error) return NextResponse.json({ error: eligible.error }, { status: 400 });
+    const contactIds = eligible.ids;
     if (contactIds.length === 0) {
       return NextResponse.json(
         { error: "Καμία επαφή δεν ταιριάζει με το φίλτρο" },
@@ -341,7 +345,7 @@ export async function POST(request: NextRequest) {
 
     const assigned_count = contactIds.length;
     const warning =
-      filterMatchTotal != null && assigned_count < filterMatchTotal
+      filterMatchTotal != null && unionIds.length < filterMatchTotal
         ? `Ανατέθηκαν ${assigned_count} επαφές αλλά το φίλτρο ταιριάζει σε ${filterMatchTotal} (πιθανό όριο σελίδας).`
         : undefined;
 

@@ -5,6 +5,7 @@ import { forbidden } from "@/lib/auth-helpers";
 import { hasMinRole } from "@/lib/roles";
 import { sendWhatsAppMessage, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { nextJsonError } from "@/lib/api-resilience";
+import { isEligibleForAutomatedOutreach } from "@/lib/contact-outreach-eligibility";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest) {
 
     const { data: rows, error } = await supabase
       .from("contacts")
-      .select("id, phone")
+      .select("id, phone, is_dead, no_auto_contact")
       .in("id", contact_ids);
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 });
@@ -46,8 +47,18 @@ export async function POST(request: NextRequest) {
     const failures: { id: string; error: string }[] = [];
 
     for (const row of rows ?? []) {
-      const phone = (row as { id: string; phone: string | null }).phone;
-      const id = (row as { id: string }).id;
+      const typed = row as {
+        id: string;
+        phone: string | null;
+        is_dead: boolean | null;
+        no_auto_contact: boolean | null;
+      };
+      const phone = typed.phone;
+      const id = typed.id;
+      if (!isEligibleForAutomatedOutreach(typed)) {
+        failures.push({ id, error: "Παράλειψη: απεβιώσασα ή χωρίς αυτόματη επικοινωνία" });
+        continue;
+      }
       if (!phone?.trim()) {
         failures.push({ id, error: "Χωρίς τηλέφωνο" });
         await sleep(1000);

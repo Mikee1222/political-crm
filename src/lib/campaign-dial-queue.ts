@@ -1,16 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { contactHasAnyCampaignPhone } from "@/lib/campaign-contact-phone";
+import { isEligibleForAutomatedOutreach } from "@/lib/contact-outreach-eligibility";
 import { isNoAnswerRetellOutcome } from "@/lib/retell-call-outcomes";
 import { fetchAllCampaignContactPhoneRows } from "@/lib/campaign-stats";
 import { fetchRowsInBatches } from "@/lib/supabase-batch";
 import { isActivePendingOutcome } from "@/lib/pending-call-cleanup";
 
+type AssignedPhoneContact = {
+  phone: string | null;
+  phone2: string | null;
+  landline: string | null;
+  is_dead?: boolean | null;
+  no_auto_contact?: boolean | null;
+};
+
 type AssignedPhoneRow = {
   contact_id: string;
-  contacts:
-    | { phone: string | null; phone2: string | null; landline: string | null }
-    | { phone: string | null; phone2: string | null; landline: string | null }[]
-    | null;
+  contacts: AssignedPhoneContact | AssignedPhoneContact[] | null;
 };
 
 type CallOutcomeRow = {
@@ -19,11 +25,13 @@ type CallOutcomeRow = {
   called_at: string | null;
 };
 
-function unwrapContact(
-  c: AssignedPhoneRow["contacts"],
-): { phone: string | null; phone2: string | null; landline: string | null } | null {
+function unwrapContact(c: AssignedPhoneRow["contacts"]): AssignedPhoneContact | null {
   if (!c) return null;
   return Array.isArray(c) ? c[0] ?? null : c;
+}
+
+function assignedContactIsDialable(contact: AssignedPhoneContact | null): boolean {
+  return contactHasAnyCampaignPhone(contact) && isEligibleForAutomatedOutreach(contact);
 }
 
 async function fetchAllCampaignCallOutcomes(
@@ -67,7 +75,7 @@ export async function getNextUncalledContactIds(
     const id = row.contact_id;
     if (!id) continue;
     const contact = unwrapContact(row.contacts);
-    if (!contactHasAnyCampaignPhone(contact)) continue;
+    if (!assignedContactIsDialable(contact)) continue;
     orderedWithPhone.push(id);
   }
 
@@ -137,7 +145,7 @@ export async function getNoAnswerContactIds(
   const withPhone = new Set<string>();
   for (const row of assigned) {
     if (!row.contact_id) continue;
-    if (contactHasAnyCampaignPhone(unwrapContact(row.contacts))) {
+    if (assignedContactIsDialable(unwrapContact(row.contacts))) {
       withPhone.add(row.contact_id);
     }
   }

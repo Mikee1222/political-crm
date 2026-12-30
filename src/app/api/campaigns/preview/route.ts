@@ -9,6 +9,7 @@ import {
   parseCampaignFilterBody,
   type ContactFilter,
 } from "@/lib/contacts-filter-query";
+import { filterContactIdsForAutomatedCampaign } from "@/lib/contact-outreach-eligibility";
 export const dynamic = "force-dynamic";
 
 function parseCsvParam(request: NextRequest, key: string): string[] {
@@ -93,21 +94,26 @@ export async function GET(request: NextRequest) {
     }
 
     const unionIds = [...new Set([...filterIds, ...manualIds])];
+    const eligible = await filterContactIdsForAutomatedCampaign(supabase, unionIds);
+    if (eligible.error) {
+      return NextResponse.json({ error: eligible.error }, { status: 400 });
+    }
     const { with_phone, without_phone, error: phoneErr } = await countPhonesForContactIds(
       supabase,
-      unionIds,
+      eligible.ids,
     );
     if (phoneErr) {
       console.error("[api/campaigns/preview] countPhonesForContactIds error", phoneErr);
       return NextResponse.json({ error: phoneErr }, { status: 400 });
     }
 
+    const eligibleSet = new Set(eligible.ids);
     return NextResponse.json({
       count: with_phone + without_phone,
       with_phone,
       without_phone,
-      manual_count: manualIds.length,
-      filter_count: filterIds.length,
+      manual_count: manualIds.filter((id) => eligibleSet.has(id)).length,
+      filter_count: filterIds.filter((id) => eligibleSet.has(id)).length,
       from_ids: manualIds.length > 0 && !hasFilter,
     });
   } catch (e) {
