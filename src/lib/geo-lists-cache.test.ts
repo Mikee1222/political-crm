@@ -7,10 +7,13 @@ vi.mock("@/lib/client-fetch", () => ({
 import { fetchWithTimeout } from "@/lib/client-fetch";
 import {
   clearGeoListsCacheForTests,
+  getElectoralDistrictsCached,
   getMunicipalitiesCached,
   getToponymsCached,
+  peekElectoralDistricts,
   peekMunicipalities,
   peekToponyms,
+  seedElectoralDistrictsCache,
   seedMunicipalitiesCache,
   seedToponymsCache,
 } from "@/lib/geo-lists-cache";
@@ -83,6 +86,36 @@ describe("geo-lists-cache", () => {
     expect(peekMunicipalities()).toEqual(["Θέρμο"]);
     expect(peekToponyms()?.[0]?.name).toBe("Σταμνά");
     expect(await getMunicipalitiesCached()).toEqual(["Θέρμο"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fetches electoral districts once and reuses cache", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        districts: [
+          { id: "d1", name: "  ΚΑΜΠΟΥ  " },
+          { id: "d2", name: "ΜΕΓΑ ΚΑΜΠΟΥ" },
+        ],
+      }),
+    );
+
+    const a = await getElectoralDistrictsCached();
+    const b = await getElectoralDistrictsCached();
+
+    expect(a).toEqual([
+      { id: "d1", name: "ΚΑΜΠΟΥ" },
+      { id: "d2", name: "ΜΕΓΑ ΚΑΜΠΟΥ" },
+    ]);
+    expect(b).toEqual(a);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith("/api/geo/electoral-districts");
+    expect(peekElectoralDistricts()?.map((d) => d.name)).toEqual(["ΚΑΜΠΟΥ", "ΜΕΓΑ ΚΑΜΠΟΥ"]);
+  });
+
+  it("seed helpers warm electoral district cache without fetch", async () => {
+    seedElectoralDistrictsCache([{ id: "d3", name: "ΠΑΛΑΙΟΧΩΡΙ" }]);
+    expect(peekElectoralDistricts()?.[0]?.name).toBe("ΠΑΛΑΙΟΧΩΡΙ");
+    expect(await getElectoralDistrictsCached()).toEqual([{ id: "d3", name: "ΠΑΛΑΙΟΧΩΡΙ" }]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

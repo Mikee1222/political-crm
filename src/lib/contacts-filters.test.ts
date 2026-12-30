@@ -56,6 +56,17 @@ describe("contactFiltersToExportParams", () => {
     expect(parsed.exclude_group_ids).toEqual(["g-exclude-1"]);
   });
 
+  it("round-trips electoral_district through URL params, saved JSON, and export params", () => {
+    const f = { ...getDefaultContactFilters(), electoral_district: "ΚΑΜΠΟΥ" };
+    const pageParams = contactFiltersToSearchParams(f);
+    expect(pageParams.get("electoral_district")).toBe("ΚΑΜΠΟΥ");
+    expect(searchParamsToFilters(pageParams, getDefaultContactFilters()).electoral_district).toBe(
+      "ΚΑΜΠΟΥ",
+    );
+    expect(applySavedFilterJson({ electoral_district: "ΚΑΜΠΟΥ" }).electoral_district).toBe("ΚΑΜΠΟΥ");
+    expect(contactFiltersToExportParams(f).get("electoral_district")).toBe("ΚΑΜΠΟΥ");
+  });
+
   it("municipalities-only / group-only / combined round-trip", () => {
     const muniOnly = contactFiltersToExportParams({
       ...getDefaultContactFilters(),

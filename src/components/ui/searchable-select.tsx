@@ -157,9 +157,9 @@ export function SearchableSelect({
         panelRef={panelRef}
         role="listbox"
         onMouseDown={(e) => e.stopPropagation()}
-        className="rounded-2xl border border-border bg-background shadow-2xl"
+        className="flex flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl"
       >
-        <div className="border-b border-border/60 p-3">
+        <div className="shrink-0 border-b border-border/60 p-3">
           <div className="relative">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
@@ -194,7 +194,13 @@ export function SearchableSelect({
           </div>
         </div>
 
-        <div className="max-h-60 overflow-y-auto overflow-x-hidden py-1.5 lg:max-h-72">
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain py-1.5"
+          style={{
+            maxHeight: pos?.maxHeight != null ? Math.max(120, pos.maxHeight - 96) : 240,
+            WebkitOverflowScrolling: "touch",
+          }}
+        >
           <div
             role="option"
             aria-selected={!value}
@@ -270,7 +276,7 @@ export function SearchableSelect({
         </div>
 
         {filtered.length > 0 ? (
-          <div className="border-t border-border/60 bg-muted/20 px-4 py-2">
+          <div className="shrink-0 border-t border-border/60 bg-muted/20 px-4 py-2">
             <p className="text-[10px] text-muted-foreground">
               {filtered.length} αποτελέσματα
               {search ? ` για "${search}"` : ""}

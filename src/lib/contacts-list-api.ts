@@ -291,7 +291,12 @@ async function fetchContactsInMemoryPipeline(
     excludeContactIdsNeedInMemoryFilter(filterResolution.excludeContactIds)
   ) {
     subPath = "large-exclude-batch-fetch";
-    rows = await fetchContactRowsInBatches(supabase, COUNT_SELECT, (query) => query);
+    // Apply column filters (incl. electoral_district) in SQL so we do not load the full contacts table.
+    rows = await fetchContactRowsInBatches(supabase, COUNT_SELECT, (query) =>
+      applyApiContactFilters(query, f, groupResolutionForSqlBuilder(filterResolution), partialLocation, {
+        skipNameColumnFilters: true,
+      }),
+    );
     rows = filterContactRowsByListFilters(
       rows as Parameters<typeof filterContactRowsByListFilters>[0],
       f,

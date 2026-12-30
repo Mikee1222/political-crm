@@ -29,8 +29,10 @@ import { SearchFilterInput } from "@/components/search/search-filter-input";
 import { SegmentedControl } from "@/components/search/segmented-control";
 import { fetchWithTimeout } from "@/lib/client-fetch";
 import {
+  getElectoralDistrictsCached,
   getMunicipalitiesCached,
   getToponymsCached,
+  peekElectoralDistricts,
   peekMunicipalities,
   peekToponyms,
 } from "@/lib/geo-lists-cache";
@@ -66,6 +68,19 @@ export function filtersFromDraft(d: Draft): ContactListFilters {
 }
 
 const filterLabelClass = "mb-1.5 block text-xs font-medium text-[var(--text-secondary)]";
+
+function uniqueSortedNames(names: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of names) {
+    const name = raw.trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  out.sort((a, b) => a.localeCompare(b, "el"));
+  return out;
+}
 
 export type ContactSearchFiltersPanelHandle = {
   runSearch: () => void;
@@ -111,12 +126,17 @@ export const ContactSearchFiltersPanel = forwardRef<
   const [draft, setDraft] = useState<Draft>(() => draftFromFilters(filters));
   const cachedMunis = peekMunicipalities();
   const cachedTops = peekToponyms();
+  const cachedDistricts = peekElectoralDistricts();
   const [municipalities, setMunicipalities] = useState<string[]>(cachedMunis ?? []);
   const [municipalitiesLoading, setMunicipalitiesLoading] = useState(!cachedMunis);
   const [toponyms, setToponyms] = useState<string[]>(
     cachedTops ? cachedTops.map((t) => t.name).filter(Boolean) : [],
   );
   const [toponymsLoading, setToponymsLoading] = useState(!cachedTops);
+  const [districtNames, setDistrictNames] = useState<string[]>(
+    cachedDistricts ? uniqueSortedNames(cachedDistricts.map((d) => d.name)) : [],
+  );
+  const [districtsLoading, setDistrictsLoading] = useState(!cachedDistricts);
   const [groups, setGroups] = useState<ContactGroupRow[]>([]);
   const [sources, setSources] = useState<{ id: string; name: string }[]>([]);
 
@@ -129,6 +149,7 @@ export const ContactSearchFiltersPanel = forwardRef<
     void Promise.all([
       getMunicipalitiesCached(),
       getToponymsCached(),
+      getElectoralDistrictsCached(),
       fetchWithTimeout("/api/groups").then(async (r) => {
         const d = (await r.json()) as { groups?: ContactGroupRow[] };
         return d.groups ?? [];
@@ -137,14 +158,21 @@ export const ContactSearchFiltersPanel = forwardRef<
         const d = (await r.json()) as { sources?: { id: string; name: string }[] };
         return d.sources ?? [];
       }),
-    ]).then(([mun, topRows, gr, src]) => {
+    ]).then(([mun, topRows, districtRows, gr, src]) => {
       if (cancelled) return;
       setMunicipalities(mun);
       setMunicipalitiesLoading(false);
       setToponyms(topRows.map((t) => t.name).filter(Boolean));
       setToponymsLoading(false);
+      setDistrictNames(uniqueSortedNames(districtRows.map((d) => d.name)));
+      setDistrictsLoading(false);
       setGroups(dedupeContactGroupsById(gr));
       setSources(src);
+    }).catch(() => {
+      if (cancelled) return;
+      setMunicipalitiesLoading(false);
+      setToponymsLoading(false);
+      setDistrictsLoading(false);
     });
     return () => {
       cancelled = true;
@@ -166,6 +194,14 @@ export const ContactSearchFiltersPanel = forwardRef<
     () => sources.map((s) => ({ value: s.id, label: s.name })),
     [sources],
   );
+
+  const districtOptions = useMemo(() => {
+    const names = uniqueSortedNames([
+      ...districtNames,
+      ...(draft.electoral_district.trim() ? [draft.electoral_district.trim()] : []),
+    ]);
+    return names.map((name) => ({ value: name, label: name }));
+  }, [districtNames, draft.electoral_district]);
 
   const statusOptions = useMemo(
     () => REQUEST_STATUSES.map((s) => ({ value: s, label: s })),
@@ -550,11 +586,16 @@ export const ContactSearchFiltersPanel = forwardRef<
             <label className={filterLabelClass} htmlFor="cs-ed">
               Εκλ. διαμέρισμα
             </label>
-            <SearchFilterInput
+            <SearchableSelect
               id="cs-ed"
+              options={districtOptions}
               value={draft.electoral_district}
-              onChange={(e) => patch({ electoral_district: e.target.value })}
-              placeholder="Διαμέρισμα..."
+              onChange={(electoral_district) => patch({ electoral_district })}
+              placeholder="— όλα —"
+              searchPlaceholder="Αναζήτηση διαμερίσματος..."
+              loading={districtsLoading}
+              loadingText="Φόρτωση διαμερισμάτων..."
+              emptyText="Δεν βρέθηκαν διαμερίσματα"
             />
           </div>
         </FilterSection>

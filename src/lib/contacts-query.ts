@@ -175,7 +175,7 @@ export function contactRowMatchesListFilters(
     if ((row.electoral_district ?? "").trim()) return false;
   }
   if (f.electoral_district?.trim()) {
-    if (!ilikeMatch(row.electoral_district, f.electoral_district)) return false;
+    if ((row.electoral_district ?? "").trim() !== f.electoral_district.trim()) return false;
   }
 
   if (f.mobile_presence === "has") {
@@ -978,7 +978,7 @@ export function applyContactListFiltersToBuilder(
     query = query.or("electoral_district.is.null,electoral_district.eq.");
   }
   if (f.electoral_district?.trim()) {
-    query = query.ilike("electoral_district", `%${f.electoral_district.trim()}%`);
+    query = query.eq("electoral_district", f.electoral_district.trim());
   }
   if (f.mobile_presence === "has") {
     query = query.or("phone.neq.,phone2.neq.").not("may_not_have_mobile", "eq", true);

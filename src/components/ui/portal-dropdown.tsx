@@ -69,7 +69,8 @@ export function usePortalDropdown(opts?: UsePortalDropdownOptions): PortalDropdo
     const preferred = 280;
     let top = rect.bottom + gap;
     let maxHeight = Math.min(preferred, Math.max(120, spaceBelow));
-    if (spaceBelow < 160 && spaceAbove > spaceBelow) {
+    // Flip above when the preferred panel does not fit below (common on mobile sheets).
+    if (spaceBelow < preferred && spaceAbove > spaceBelow) {
       maxHeight = Math.min(preferred, Math.max(120, spaceAbove));
       top = Math.max(margin, rect.top - gap - maxHeight);
     }

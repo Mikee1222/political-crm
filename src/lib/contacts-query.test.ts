@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { getDefaultContactFilters } from "@/lib/contacts-filters";
 import {
   applyColumnContactFiltersToBuilder,
+  applyContactListFiltersToBuilder,
   canUseAdvancedSearchRpc,
   canUseGroupColumnFastPath,
   canUseGroupNameSearchFastPath,
@@ -583,6 +584,22 @@ describe("contactRowMatchesListFilters", () => {
     ).toEqual(["a", "c"]);
   });
 
+  it("matches electoral_district exactly (substring of another district does not match)", () => {
+    const f = { ...base, electoral_district: "ΚΑΜΠΟΥ" };
+    expect(
+      contactRowMatchesListFilters({ id: "1", electoral_district: "ΚΑΜΠΟΥ" }, f),
+    ).toBe(true);
+    expect(
+      contactRowMatchesListFilters({ id: "2", electoral_district: "ΜΕΓΑ ΚΑΜΠΟΥ" }, f),
+    ).toBe(false);
+    expect(
+      contactRowMatchesListFilters({ id: "3", electoral_district: "ΚΑΜΠΟΥ extra" }, f),
+    ).toBe(false);
+    expect(
+      contactRowMatchesListFilters({ id: "4", electoral_district: "  ΚΑΜΠΟΥ  " }, f),
+    ).toBe(true);
+  });
+
   it("matches first_name with fuzzy Greek logic", () => {
     const f = { ...base, first_name: "ΜΑΡΙΑ" };
     const rows = [
@@ -590,6 +607,68 @@ describe("contactRowMatchesListFilters", () => {
       { id: "b", first_name: "Γιώργος" },
     ];
     expect(filterContactRowsByListFilters(rows, f).map((r) => r.id)).toEqual(["a"]);
+  });
+});
+
+describe("applyContactListFiltersToBuilder electoral_district", () => {
+  it("uses eq (exact), not ilike substring match", () => {
+    const calls: string[] = [];
+    const query = {
+      eq(col: string, val: string) {
+        calls.push(`eq:${col}:${val}`);
+        return query;
+      },
+      ilike(col: string, val: string) {
+        calls.push(`ilike:${col}:${val}`);
+        return query;
+      },
+    };
+    const f = { ...getDefaultContactFilters(), electoral_district: "ΚΑΜΠΟΥ" };
+    applyContactListFiltersToBuilder(query, f);
+    expect(calls).toEqual(["eq:electoral_district:ΚΑΜΠΟΥ"]);
+  });
+});
+
+describe("electoral_district query plan paths", () => {
+  const base = getDefaultContactFilters();
+  const smallGroupIds = Array.from({ length: 10 }, (_, i) =>
+    `${String(i).padStart(8, "0")}-0000-4000-8000-000000000000`,
+  );
+  const manyIds = Array.from({ length: 81 }, (_, i) =>
+    `${String(i).padStart(8, "0")}-0000-4000-8000-000000000000`,
+  );
+
+  it("district alone is SQL-paginated (not in-memory, not advanced RPC)", () => {
+    const f = { ...base, electoral_district: "ΚΑΜΠΟΥ" };
+    expect(canUseAdvancedSearchRpc(f)).toBe(false);
+    const plan = buildContactQueryPlan(f, { includeContactIds: null, excludeContactIds: [] });
+    expect(plan.path).toBe("sql-paginated");
+    expect(needsInMemoryContactListPipeline(f, null)).toBe(false);
+  });
+
+  it("district + toponym and district + gender stay SQL-paginated", () => {
+    const withToponym = { ...base, electoral_district: "ΚΑΜΠΟΥ", toponyms: ["Κέντρο"] };
+    const withGender = { ...base, electoral_district: "ΚΑΜΠΟΥ", gender: "Άντρας" };
+    expect(
+      buildContactQueryPlan(withToponym, { includeContactIds: null, excludeContactIds: [] }).path,
+    ).toBe("sql-paginated");
+    expect(
+      buildContactQueryPlan(withGender, { includeContactIds: null, excludeContactIds: [] }).path,
+    ).toBe("sql-paginated");
+    expect(needsInMemoryContactListPipeline(withToponym, null)).toBe(false);
+    expect(needsInMemoryContactListPipeline(withGender, null)).toBe(false);
+  });
+
+  it("district + group cannot use advanced RPC; SQL column filters still apply on in-memory/batch paths", () => {
+    const small = { ...base, electoral_district: "ΚΑΜΠΟΥ", group_ids: ["g1"] };
+    const large = { ...base, electoral_district: "ΚΑΜΠΟΥ", group_ids: ["g-large"] };
+    expect(canUseAdvancedSearchRpc(small)).toBe(false);
+    expect(
+      buildContactQueryPlan(small, { includeContactIds: smallGroupIds, excludeContactIds: [] }).path,
+    ).toBe("in-memory");
+    expect(
+      buildContactQueryPlan(large, { includeContactIds: manyIds, excludeContactIds: [] }).path,
+    ).toBe("in-memory");
   });
 });
 
