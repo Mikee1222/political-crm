@@ -36,6 +36,7 @@ import {
 import { FormSubmitButton } from "@/components/ui/form-submit-button";
 import { useFormToast } from "@/contexts/form-toast-context";
 import { useDataTools } from "@/contexts/data-tools-context";
+import { ImportPinGate } from "@/components/data-tools/import-pin-gate";
 import { hasMinRole } from "@/lib/roles";
 import type { MergePreview } from "@/lib/contact-merge";
 
@@ -219,6 +220,8 @@ export default function DataToolsPage() {
     setPredictSearch,
     predictPage,
     setPredictPage,
+    importUnlocked,
+    setImportUnlocked,
     markRan,
   } = useDataTools();
 
@@ -954,7 +957,11 @@ export default function DataToolsPage() {
 
                   {id === "import" && (
                     <div className="space-y-4">
-                      <ContactsImportWizard onImported={() => undefined} />
+                      {importUnlocked ? (
+                        <ContactsImportWizard onImported={() => undefined} />
+                      ) : (
+                        <ImportPinGate onUnlock={() => setImportUnlocked(true)} />
+                      )}
                     </div>
                   )}
                 </div>

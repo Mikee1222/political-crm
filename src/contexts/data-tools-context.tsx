@@ -36,6 +36,7 @@ type DataToolsContextValue = DataToolsSnapshot & {
   setPhoneTab: Dispatch<SetStateAction<DataToolsPhoneTab>>;
   setPredictSearch: Dispatch<SetStateAction<string>>;
   setPredictPage: Dispatch<SetStateAction<number>>;
+  setImportUnlocked: Dispatch<SetStateAction<boolean>>;
   markRan: (tool: "dup" | "phone" | "predict") => void;
 };
 
@@ -93,6 +94,9 @@ export function DataToolsProvider({ children }: { children: ReactNode }) {
   const setPredictPage = useCallback<Dispatch<SetStateAction<number>>>((action) => {
     updateDataToolsSnapshot((prev) => ({ ...prev, predictPage: resolve(action, prev.predictPage) }));
   }, []);
+  const setImportUnlocked = useCallback<Dispatch<SetStateAction<boolean>>>((action) => {
+    updateDataToolsSnapshot((prev) => ({ ...prev, importUnlocked: resolve(action, prev.importUnlocked) }));
+  }, []);
   const markRan = useCallback((tool: "dup" | "phone" | "predict") => {
     updateDataToolsSnapshot((prev) => ({
       ...prev,
@@ -118,6 +122,7 @@ export function DataToolsProvider({ children }: { children: ReactNode }) {
       setPhoneTab,
       setPredictSearch,
       setPredictPage,
+      setImportUnlocked,
       markRan,
     }),
     [
@@ -137,6 +142,7 @@ export function DataToolsProvider({ children }: { children: ReactNode }) {
       setPhoneTab,
       setPredictSearch,
       setPredictPage,
+      setImportUnlocked,
       markRan,
     ],
   );

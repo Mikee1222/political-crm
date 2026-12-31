@@ -73,6 +73,7 @@ export type DataToolsSnapshot = {
   phoneTab: DataToolsPhoneTab;
   predictSearch: string;
   predictPage: number;
+  importUnlocked: boolean;
   ranAt: { dup: number | null; phone: number | null; predict: number | null };
 };
 
@@ -93,6 +94,7 @@ export function emptyDataToolsSnapshot(): DataToolsSnapshot {
     phoneTab: "missing",
     predictSearch: "",
     predictPage: 1,
+    importUnlocked: false,
     ranAt: { dup: null, phone: null, predict: null },
   };
 }

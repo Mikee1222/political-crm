@@ -33,7 +33,7 @@ const STEPS = [
 
 type Props = {
   onImported: () => void;
-  /** When true, opens the modal immediately (for dedicated /contacts/import page). */
+  /** When true, opens the modal immediately (legacy dedicated import page). */
   defaultOpen?: boolean;
 };
 
