@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Check,
   ChevronDown,
@@ -14,6 +15,7 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { ListDisplayControl } from "@/components/lists/list-display-control";
@@ -33,8 +35,21 @@ import {
 } from "@/components/ui/results-search-bar";
 import { FormSubmitButton } from "@/components/ui/form-submit-button";
 import { useFormToast } from "@/contexts/form-toast-context";
+import { useDataTools } from "@/contexts/data-tools-context";
 import { hasMinRole } from "@/lib/roles";
 import type { MergePreview } from "@/lib/contact-merge";
+
+const ContactsImportWizard = dynamic(
+  () => import("@/components/contacts-import-wizard").then((mod) => mod.ContactsImportWizard),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 text-sm text-[var(--text-muted)]">
+        Φόρτωση οδηγού εισαγωγής...
+      </div>
+    ),
+  },
+);
 
 type C = {
   id: string;
@@ -83,7 +98,7 @@ function paginate<T>(items: T[], page: number, pageSize = DATA_TOOLS_PAGE_SIZE):
 
 type DupPair = { contactA: C; contactB: C; score: number; reasons: string[] };
 
-type ToolId = "dup" | "phone" | "predict" | "export" | "merge";
+type ToolId = "dup" | "phone" | "predict" | "export" | "merge" | "import";
 
 type PhoneIssue = "missing" | "invalid" | "duplicate";
 
@@ -142,6 +157,11 @@ const TOOL_META: Record<
     description: "Συγχώνευση με κωδικό EP-XXXXXX. Προεπισκόπηση πλευρά-πλευρά και επιβεβαίωση μεταφορών.",
     icon: <GitMerge className="h-6 w-6" strokeWidth={2} />,
   },
+  import: {
+    title: "Εισαγωγή επαφών",
+    description: "Μαζική εισαγωγή επαφών από αρχείο (CSV / Excel)",
+    icon: <Upload className="h-6 w-6" strokeWidth={2} />,
+  },
 };
 
 async function downloadAuthenticated(url: string, fallbackName: string) {
@@ -168,32 +188,54 @@ export default function DataToolsPage() {
   const { profile } = useProfile();
   const can = hasMinRole(profile?.role, "manager");
   const { showToast } = useFormToast();
+  const {
+    openTools,
+    setOpenTools,
+    resultsOpen,
+    setResultsOpen,
+    apiError,
+    setApiError,
+    dups,
+    setDups,
+    scanProgress,
+    setScanProgress,
+    phoneAudit,
+    setPhoneAudit,
+    predList,
+    setPredList,
+    selectedIds,
+    setSelectedIds,
+    dupSearch,
+    setDupSearch,
+    dupPage,
+    setDupPage,
+    phoneSearch,
+    setPhoneSearch,
+    phonePage,
+    setPhonePage,
+    phoneTab,
+    setPhoneTab,
+    predictSearch,
+    setPredictSearch,
+    predictPage,
+    setPredictPage,
+    markRan,
+  } = useDataTools();
 
-  const [openTools, setOpenTools] = useState<Record<ToolId, boolean>>({
-    dup: false,
-    phone: false,
-    predict: false,
-    export: false,
-    merge: false,
-  });
-  const [resultsOpen, setResultsOpen] = useState<Record<ToolId, boolean>>({
-    dup: true,
-    phone: true,
-    predict: true,
-    export: true,
-    merge: true,
-  });
+  const selectedContacts = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const setSelectedContacts = useCallback(
+    (action: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+      setSelectedIds((prevIds) => {
+        const prev = new Set(prevIds);
+        const next = typeof action === "function" ? action(prev) : action;
+        return [...next];
+      });
+    },
+    [setSelectedIds],
+  );
 
-  const [apiError, setApiError] = useState<Partial<Record<ToolId, string>>>({});
-
-  const [dups, setDups] = useState<DupPair[] | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [scanProgress, setScanProgress] = useState<string | null>(null);
-
-  const [phoneAudit, setPhoneAudit] = useState<PhoneAudit | null>(null);
   const [phoneLoading, setPhoneLoading] = useState(false);
-
-  const [predList, setPredList] = useState<PredRow[] | null>(null);
   const [predLoading, setPredLoading] = useState(false);
 
   const [mergeTarget, setMergeTarget] = useState<DupPair | null>(null);
@@ -209,7 +251,6 @@ export default function DataToolsPage() {
 
   const [exportBusy, setExportBusy] = useState<string | null>(null);
 
-  const [selectedContacts, setSelectedContacts] = useState<Set<string>>(new Set());
   const [showBulkEdit, setShowBulkEdit] = useState(false);
   const [bulkEditField, setBulkEditField] = useState("call_status");
   const [bulkEditValue, setBulkEditValue] = useState("");
@@ -231,10 +272,13 @@ export default function DataToolsPage() {
     setOpenTools((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const expandTool = (id: ToolId) => {
-    setOpenTools((prev) => ({ ...prev, [id]: true }));
-    setResultsOpen((prev) => ({ ...prev, [id]: true }));
-  };
+  const expandTool = useCallback(
+    (id: ToolId) => {
+      setOpenTools((prev) => ({ ...prev, [id]: true }));
+      setResultsOpen((prev) => ({ ...prev, [id]: true }));
+    },
+    [setOpenTools, setResultsOpen],
+  );
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedContacts((prev) => {
@@ -243,7 +287,7 @@ export default function DataToolsPage() {
       else next.add(id);
       return next;
     });
-  }, []);
+  }, [setSelectedContacts]);
 
   const toggleSelectAll = useCallback((ids: string[]) => {
     setSelectedContacts((prev) => {
@@ -256,12 +300,14 @@ export default function DataToolsPage() {
       }
       return next;
     });
-  }, []);
+  }, [setSelectedContacts]);
 
   const runDup = useCallback(async () => {
     expandTool("dup");
     setScanning(true);
     setDups(null);
+    setDupSearch("");
+    setDupPage(1);
     setApiError((e) => ({ ...e, dup: undefined }));
     setScanProgress("Φόρτωση επαφών και σάρωση υποψηφίων…");
     try {
@@ -280,6 +326,7 @@ export default function DataToolsPage() {
         return;
       }
       setDups(data.pairs ?? []);
+      markRan("dup");
       setScanProgress(
         typeof data.scanned === "number" ? `Σαρώθηκαν ${data.scanned.toLocaleString("el-GR")} επαφές` : null,
       );
@@ -289,12 +336,15 @@ export default function DataToolsPage() {
     } finally {
       setScanning(false);
     }
-  }, []);
+  }, [expandTool, markRan, setApiError, setDupPage, setDupSearch, setDups, setScanProgress]);
 
   const runPhone = useCallback(async () => {
     expandTool("phone");
     setPhoneLoading(true);
     setPhoneAudit(null);
+    setPhoneSearch("");
+    setPhonePage(1);
+    setPhoneTab("missing");
     setApiError((e) => ({ ...e, phone: undefined }));
     try {
       const res = await fetchWithTimeout("/api/data-tools/phone-check", { timeoutMs: 180_000 });
@@ -305,13 +355,14 @@ export default function DataToolsPage() {
         return;
       }
       setPhoneAudit(data);
+      markRan("phone");
     } catch {
       setApiError((e) => ({ ...e, phone: "Σφάλμα δικτύου ή timeout" }));
       setPhoneAudit({ empty: [], invalid: [], phoneDuplicates: [] });
     } finally {
       setPhoneLoading(false);
     }
-  }, []);
+  }, [expandTool, markRan, setApiError, setPhoneAudit, setPhonePage, setPhoneSearch, setPhoneTab]);
 
   const runPredict = useCallback(async (mode: "create" | "load") => {
     expandTool("predict");
@@ -328,12 +379,13 @@ export default function DataToolsPage() {
         return;
       }
       setPredList(j.list ?? []);
+      markRan("predict");
     } catch {
       setApiError((e) => ({ ...e, predict: "Σφάλμα δικτύου ή timeout" }));
     } finally {
       setPredLoading(false);
     }
-  }, []);
+  }, [expandTool, markRan, setApiError, setPredList]);
 
   const dismissPair = async (a: C, b: C) => {
     const res = await fetchWithTimeout("/api/data-tools/duplicates/dismiss", {
@@ -636,6 +688,10 @@ export default function DataToolsPage() {
                         <DupResults
                           dups={dups}
                           scanning={scanning}
+                          search={dupSearch}
+                          onSearch={setDupSearch}
+                          page={dupPage}
+                          onPageChange={setDupPage}
                           selected={selectedContacts}
                           onToggle={toggleSelect}
                           onToggleAll={toggleSelectAll}
@@ -683,6 +739,12 @@ export default function DataToolsPage() {
                         {phoneAudit ? (
                           <PhoneResults
                             audit={phoneAudit}
+                            search={phoneSearch}
+                            onSearch={setPhoneSearch}
+                            page={phonePage}
+                            onPageChange={setPhonePage}
+                            tab={phoneTab}
+                            onTabChange={setPhoneTab}
                             selected={selectedContacts}
                             onToggle={toggleSelect}
                             onToggleAll={toggleSelectAll}
@@ -735,6 +797,10 @@ export default function DataToolsPage() {
                       <div className={cn(!resultsOpen.predict && "hidden")}>
                         <PredictResults
                           list={predList}
+                          search={predictSearch}
+                          onSearch={setPredictSearch}
+                          page={predictPage}
+                          onPageChange={setPredictPage}
                           selected={selectedContacts}
                           onToggle={toggleSelect}
                           onToggleAll={toggleSelectAll}
@@ -883,6 +949,12 @@ export default function DataToolsPage() {
                             </div>
                           )}
                         </div>
+                    </div>
+                  )}
+
+                  {id === "import" && (
+                    <div className="space-y-4">
+                      <ContactsImportWizard onImported={() => undefined} />
                     </div>
                   )}
                 </div>
@@ -1098,6 +1170,10 @@ function MergeSide({
 function DupResults({
   dups,
   scanning,
+  search,
+  onSearch,
+  page,
+  onPageChange,
   selected,
   onToggle,
   onToggleAll,
@@ -1111,6 +1187,10 @@ function DupResults({
 }: {
   dups: DupPair[] | null;
   scanning: boolean;
+  search: string;
+  onSearch: (value: string) => void;
+  page: number;
+  onPageChange: (page: number) => void;
   selected: Set<string>;
   onToggle: (id: string) => void;
   onToggleAll: (ids: string[]) => void;
@@ -1122,8 +1202,6 @@ function DupResults({
   onClear: () => void;
   bulkDeleting: boolean;
 }) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
 
   const filtered = useMemo(() => {
     if (!dups) return [];
@@ -1133,12 +1211,17 @@ function DupResults({
   }, [dups, search]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / DATA_TOOLS_PAGE_SIZE));
+  const skipDupPageReset = useRef(true);
   useEffect(() => {
-    setPage(1);
-  }, [search]);
+    if (skipDupPageReset.current) {
+      skipDupPageReset.current = false;
+      return;
+    }
+    onPageChange(1);
+  }, [search, onPageChange]);
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+    if (page > totalPages) onPageChange(totalPages);
+  }, [page, totalPages, onPageChange]);
 
   const pageItems = paginate(filtered, page);
   const pageIds = [...new Set(pageItems.flatMap((p) => [p.contactA.id, p.contactB.id]))];
@@ -1155,7 +1238,7 @@ function DupResults({
     <>
       <ResultsSearchBar
         value={search}
-        onChange={setSearch}
+        onChange={onSearch}
         resultCount={filtered.length}
         totalCount={dups.length}
       />
@@ -1186,7 +1269,7 @@ function DupResults({
           <Pagination
             currentPage={page}
             totalPages={totalPages}
-            onPageChange={setPage}
+            onPageChange={onPageChange}
             totalItems={filtered.length}
           />
         </>
@@ -1257,6 +1340,12 @@ type PhoneTab = "missing" | "invalid" | "duplicate";
 
 function PhoneResults({
   audit,
+  search,
+  onSearch,
+  page,
+  onPageChange,
+  tab,
+  onTabChange,
   selected,
   onToggle,
   onToggleAll,
@@ -1266,6 +1355,12 @@ function PhoneResults({
   bulkDeleting,
 }: {
   audit: PhoneAudit;
+  search: string;
+  onSearch: (value: string) => void;
+  page: number;
+  onPageChange: (page: number) => void;
+  tab: PhoneTab;
+  onTabChange: (tab: PhoneTab) => void;
   selected: Set<string>;
   onToggle: (id: string) => void;
   onToggleAll: (ids: string[]) => void;
@@ -1274,9 +1369,6 @@ function PhoneResults({
   onClear: () => void;
   bulkDeleting: boolean;
 }) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [tab, setTab] = useState<PhoneTab>("missing");
 
   const counts = audit.counts ?? {
     missing: audit.empty.length,
@@ -1304,13 +1396,18 @@ function PhoneResults({
   const unfilteredTotal =
     tab === "missing" ? audit.empty.length : tab === "invalid" ? audit.invalid.length : audit.phoneDuplicates.length;
   const totalPages = Math.max(1, Math.ceil(tabTotal / DATA_TOOLS_PAGE_SIZE));
+  const skipPhonePageReset = useRef(true);
 
   useEffect(() => {
-    setPage(1);
-  }, [search, tab]);
+    if (skipPhonePageReset.current) {
+      skipPhonePageReset.current = false;
+      return;
+    }
+    onPageChange(1);
+  }, [search, tab, onPageChange]);
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+    if (page > totalPages) onPageChange(totalPages);
+  }, [page, totalPages, onPageChange]);
 
   const pageEmpty = paginate(filteredEmpty, page);
   const pageInvalid = paginate(filteredInvalid, page);
@@ -1344,7 +1441,7 @@ function PhoneResults({
           Διπλά: {counts.duplicate_groups} ομάδες ({counts.duplicate_contacts})
         </span>
       </div>
-      <ResultsSearchBar value={search} onChange={setSearch} resultCount={tabTotal} totalCount={unfilteredTotal} />
+      <ResultsSearchBar value={search} onChange={onSearch} resultCount={tabTotal} totalCount={unfilteredTotal} />
       <div className="flex flex-wrap gap-2">
         {(
           [
@@ -1356,7 +1453,7 @@ function PhoneResults({
           <button
             key={id}
             type="button"
-            onClick={() => setTab(id)}
+            onClick={() => onTabChange(id)}
             className={cn(
               "rounded-full px-3 py-1.5 text-xs font-semibold",
               tab === id
@@ -1414,7 +1511,7 @@ function PhoneResults({
       {tabTotal === 0 ? (
         <p className="text-sm text-[var(--text-secondary)]">Κανένα αποτέλεσμα σε αυτή την κατηγορία.</p>
       ) : (
-        <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} totalItems={tabTotal} />
+        <Pagination currentPage={page} totalPages={totalPages} onPageChange={onPageChange} totalItems={tabTotal} />
       )}
     </div>
   );
@@ -1508,6 +1605,10 @@ const PhoneRow = memo(function PhoneRow({
 
 function PredictResults({
   list,
+  search,
+  onSearch,
+  page,
+  onPageChange,
   selected,
   onToggle,
   onToggleAll,
@@ -1518,6 +1619,10 @@ function PredictResults({
   bulkDeleting,
 }: {
   list: PredRow[] | null;
+  search: string;
+  onSearch: (value: string) => void;
+  page: number;
+  onPageChange: (page: number) => void;
   selected: Set<string>;
   onToggle: (id: string) => void;
   onToggleAll: (ids: string[]) => void;
@@ -1527,8 +1632,6 @@ function PredictResults({
   onClear: () => void;
   bulkDeleting: boolean;
 }) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
   const filtered = useMemo(() => {
     if (!list) return [];
     return list.filter((row) =>
@@ -1539,12 +1642,17 @@ function PredictResults({
     );
   }, [list, search]);
   const totalPages = Math.max(1, Math.ceil(filtered.length / DATA_TOOLS_PAGE_SIZE));
+  const skipPredictPageReset = useRef(true);
   useEffect(() => {
-    setPage(1);
-  }, [search]);
+    if (skipPredictPageReset.current) {
+      skipPredictPageReset.current = false;
+      return;
+    }
+    onPageChange(1);
+  }, [search, onPageChange]);
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+    if (page > totalPages) onPageChange(totalPages);
+  }, [page, totalPages, onPageChange]);
   const pageItems = paginate(filtered, page);
   const pageIds = pageItems.map((r) => r.contact_id);
 
@@ -1556,7 +1664,7 @@ function PredictResults({
   }
   return (
     <div className="space-y-3">
-      <ResultsSearchBar value={search} onChange={setSearch} resultCount={filtered.length} totalCount={list.length} />
+      <ResultsSearchBar value={search} onChange={onSearch} resultCount={filtered.length} totalCount={list.length} />
       <BulkActionBar
         count={selected.size}
         onEdit={onBulkEdit}
@@ -1581,7 +1689,7 @@ function PredictResults({
               </li>
             ))}
           </ul>
-          <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} totalItems={filtered.length} />
+          <Pagination currentPage={page} totalPages={totalPages} onPageChange={onPageChange} totalItems={filtered.length} />
         </>
       )}
     </div>

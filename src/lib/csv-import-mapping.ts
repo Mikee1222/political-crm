@@ -208,9 +208,15 @@ function splitFullName(s: string): { first: string; last: string } {
   };
 }
 
+export type ImportFieldDefaults = {
+  electoral_district?: string | null;
+  toponym?: string | null;
+};
+
 export function mapRowsToContacts(
   data: Record<string, string>[],
   mapping: Record<string, CrmFieldId>,
+  defaults?: ImportFieldDefaults,
 ): { rows: MappedRowForInsert[]; skippedNoPhone: number; skippedEmpty: number } {
   let skippedNoPhone = 0;
   let skippedEmpty = 0;
@@ -251,6 +257,10 @@ export function mapRowsToContacts(
     const cs = parseCallStatus(pickStr(acc, "call_status"));
     const pr = parsePriority(pickStr(acc, "priority"));
     const tg = parseTags(pickStr(acc, "tags"));
+    const mappedDistrict = pickStr(acc, "electoral_district") || null;
+    const mappedToponym = pickStr(acc, "toponym") || null;
+    const defaultDistrict = defaults?.electoral_district?.trim() || null;
+    const defaultToponym = defaults?.toponym?.trim() || null;
     out.push({
       first_name: first,
       last_name: last,
@@ -262,8 +272,8 @@ export function mapRowsToContacts(
       email: pickStr(acc, "email") || null,
       area: pickStr(acc, "area") || null,
       municipality: pickStr(acc, "municipality") || null,
-      electoral_district: pickStr(acc, "electoral_district") || null,
-      toponym: pickStr(acc, "toponym") || null,
+      electoral_district: mappedDistrict || defaultDistrict,
+      toponym: mappedToponym || defaultToponym,
       political_stance: pickStr(acc, "political_stance") || null,
       notes: pickStr(acc, "notes") || null,
       tags: tg,
