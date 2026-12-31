@@ -52,6 +52,18 @@ const ContactsImportWizard = dynamic(
   },
 );
 
+const CatalogImportWizard = dynamic(
+  () => import("@/components/catalog-import-wizard").then((mod) => mod.CatalogImportWizard),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 text-sm text-[var(--text-muted)]">
+        Φόρτωση οδηγού εισαγωγής καταλόγου...
+      </div>
+    ),
+  },
+);
+
 type C = {
   id: string;
   first_name: string;
@@ -956,9 +968,20 @@ export default function DataToolsPage() {
                   )}
 
                   {id === "import" && (
-                    <div className="space-y-4">
+                    <div className="space-y-6">
                       {importUnlocked ? (
-                        <ContactsImportWizard onImported={() => undefined} />
+                        <>
+                          <ContactsImportWizard onImported={() => undefined} />
+                          <div className="space-y-3 border-t border-[var(--border)] pt-5">
+                            <div>
+                              <h3 className="text-base font-semibold text-[var(--text-primary)]">Εισαγωγή Καταλόγου</h3>
+                              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                                Φωτογραφίες εκλογικού καταλόγου: ανάλυση AI, έλεγχος και εισαγωγή επαφών
+                              </p>
+                            </div>
+                            <CatalogImportWizard />
+                          </div>
+                        </>
                       ) : (
                         <ImportPinGate onUnlock={() => setImportUnlocked(true)} />
                       )}

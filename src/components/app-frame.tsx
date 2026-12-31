@@ -28,7 +28,6 @@ import {
   NotebookText,
   PenLine,
   FileSearch,
-  ScanLine,
   Search,
   Sparkles,
   UserSearch,
@@ -110,7 +109,6 @@ const NAV_CONFIG: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: ChartColumnBig, minRole: "manager" },
   { href: "/contacts", label: "Επαφές", icon: Users, minRole: "caller" },
   { href: "/contacts/search", label: "Αναζήτηση Επαφών", icon: UserSearch, minRole: "caller", subOf: "/contacts" },
-  { href: "/contacts/import-catalog", label: "Εισαγωγή Καταλόγου", icon: ScanLine, minRole: "caller", subOf: "/contacts" },
   { href: "/map", label: "Χάρτης", icon: MapIcon, minRole: "manager" },
   { href: "/requests", label: "Αιτήματα", icon: NotebookText, minRole: "manager" },
   { href: "/requests/search", label: "Αναζήτηση Αιτημάτων", icon: FileSearch, minRole: "manager", subOf: "/requests" },
@@ -131,7 +129,7 @@ const NAV_CONFIG: NavItem[] = [
 ];
 
 const groupDefs: { id: string; label: string; hrefs: string[] }[] = [
-  { id: "kyria", label: "ΚΥΡΙΑ", hrefs: ["/dashboard", "/contacts", "/contacts/search", "/contacts/import-catalog", "/map"] },
+  { id: "kyria", label: "ΚΥΡΙΑ", hrefs: ["/dashboard", "/contacts", "/contacts/search", "/map"] },
   {
     id: "politika",
     label: "ΠΟΛΙΤΙΚΑ",
@@ -159,7 +157,6 @@ const settingsItem: NavItem = navItemByHref.get("/settings")!;
 const NAV_PERMISSION_BY_HREF: Partial<Record<string, PermissionKey>> = {
   "/contacts": "contacts_view",
   "/contacts/search": "contacts_view",
-  "/contacts/import-catalog": "contacts_create",
   "/requests": "requests_view",
   "/requests/search": "requests_view",
   "/requests-scheduler": "requests_scheduler_view",
@@ -175,9 +172,6 @@ const NAV_PERMISSION_BY_HREF: Partial<Record<string, PermissionKey>> = {
 };
 
 function navItemAllowed(profile: Profile | null, item: NavItem): boolean {
-  if (item.href === "/contacts/import-catalog") {
-    return can(profile, "contacts_create") || can(profile, "contacts_import");
-  }
   const perm = NAV_PERMISSION_BY_HREF[item.href];
   if (perm) return can(profile, perm);
   return hasMinRole(profile?.role, item.minRole, profile?.access_tier);
@@ -186,7 +180,6 @@ function navItemAllowed(profile: Profile | null, item: NavItem): boolean {
 function pageTitle(pathname: string) {
   if (pathname.startsWith("/dashboard")) return "Dashboard";
   if (pathname.startsWith("/contacts/search")) return "Αναζήτηση Επαφών";
-  if (pathname.startsWith("/contacts/import-catalog")) return "Εισαγωγή Καταλόγου";
   if (pathname.startsWith("/contacts")) return "Επαφές";
   if (pathname.startsWith("/map") || pathname.startsWith("/heatmap")) return "Χάρτης";
   if (pathname.startsWith("/namedays")) return "Εορτολόγιο";
@@ -300,7 +293,6 @@ function NavItemRow({
     pathname === item.href ||
     (pathname.startsWith(`${item.href}/`) &&
       !(item.href === "/contacts" && pathname.startsWith("/contacts/search")) &&
-      !(item.href === "/contacts" && pathname.startsWith("/contacts/import-catalog")) &&
       !(item.href === "/requests" && pathname.startsWith("/requests/search")));
   return (
     <Link
