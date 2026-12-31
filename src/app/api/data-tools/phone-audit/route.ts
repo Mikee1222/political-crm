@@ -17,9 +17,15 @@ type C = {
   phone: string | null;
   phone2: string | null;
   landline: string | null;
+  area: string | null;
   municipality: string | null;
   contact_code: string | null;
 };
+
+function isValidLandline(raw: string): boolean {
+  const d = normalizePhoneForMatch(raw);
+  return d.length === 10 && d.startsWith("2");
+}
 
 function anyPhone(c: C): string | null {
   return c.phone?.trim() || c.phone2?.trim() || c.landline?.trim() || null;
@@ -41,7 +47,7 @@ export async function GET() {
     const { rows: all, error } = await fetchRowsInBatches<C>((from, to) =>
       supabase
         .from("contacts")
-        .select("id, first_name, last_name, phone, phone2, landline, municipality, contact_code")
+        .select("id, first_name, last_name, phone, phone2, landline, area, municipality, contact_code")
         .range(from, to),
     );
     if (error) {
@@ -64,11 +70,12 @@ export async function GET() {
       ] as const) {
         if (raw == null || !String(raw).trim()) continue;
         const a = analyzeGreekPhone(raw);
-        if (!a.valid && a.problem) {
+        const landlineInvalid = field === "landline" && !isValidLandline(String(raw));
+        if ((!a.valid && a.problem) || landlineInvalid) {
           invalid.push({
             ...c,
             phone: raw,
-            problem: problemLabelGreek(a.problem),
+            problem: problemLabelGreek(a.problem ?? "invalid"),
             field,
           });
         }

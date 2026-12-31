@@ -15,6 +15,7 @@ export const maxDuration = 120;
 type Row = ContactForDedup & {
   area: string | null;
   municipality: string | null;
+  contact_code?: string | null;
 };
 
 export async function POST() {
@@ -29,7 +30,7 @@ export async function POST() {
     const { rows: contacts, error: e1 } = await fetchRowsInBatches<Row>((from, to) =>
       supabase
         .from("contacts")
-        .select("id, first_name, last_name, phone, phone2, landline, area, municipality")
+        .select("id, first_name, last_name, phone, phone2, landline, area, municipality, contact_code")
         .range(from, to),
     );
     if (e1) {
@@ -73,16 +74,22 @@ export async function POST() {
           first_name: p.contactA.first_name,
           last_name: p.contactA.last_name,
           phone: p.contactA.phone,
+          phone2: p.contactA.phone2 ?? null,
+          landline: p.contactA.landline ?? null,
           area: p.contactA.area,
           municipality: p.contactA.municipality,
+          contact_code: (p.contactA as Row).contact_code ?? null,
         },
         contactB: {
           id: p.contactB.id,
           first_name: p.contactB.first_name,
           last_name: p.contactB.last_name,
           phone: p.contactB.phone,
+          phone2: p.contactB.phone2 ?? null,
+          landline: p.contactB.landline ?? null,
           area: p.contactB.area,
           municipality: p.contactB.municipality,
+          contact_code: (p.contactB as Row).contact_code ?? null,
         },
         score: p.score,
         reasons: p.reasons,

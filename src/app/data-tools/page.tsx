@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Check,
   ChevronDown,
@@ -25,6 +25,12 @@ import { cn } from "@/lib/utils";
 import type { ContactGroupRow } from "@/lib/contact-groups";
 import { useProfile } from "@/contexts/profile-context";
 import { CenteredModal } from "@/components/ui/centered-modal";
+import { DATA_TOOLS_PAGE_SIZE, Pagination } from "@/components/ui/pagination";
+import {
+  ResultsSearchBar,
+  normalizeResultSearch,
+  resultSearchHaystack,
+} from "@/components/ui/results-search-bar";
 import { FormSubmitButton } from "@/components/ui/form-submit-button";
 import { useFormToast } from "@/contexts/form-toast-context";
 import { hasMinRole } from "@/lib/roles";
@@ -35,10 +41,45 @@ type C = {
   first_name: string;
   last_name: string;
   phone: string | null;
+  phone2?: string | null;
+  landline?: string | null;
   area: string | null;
   municipality: string | null;
   contact_code?: string | null;
 };
+
+function contactHaystack(c: {
+  first_name?: string | null;
+  last_name?: string | null;
+  phone?: string | null;
+  phone2?: string | null;
+  landline?: string | null;
+  municipality?: string | null;
+  area?: string | null;
+  contact_code?: string | null;
+}): string {
+  return resultSearchHaystack([
+    c.first_name,
+    c.last_name,
+    c.phone,
+    c.phone2,
+    c.landline,
+    c.municipality,
+    c.area,
+    c.contact_code,
+  ]);
+}
+
+function matchesSearch(haystack: string, query: string): boolean {
+  const q = normalizeResultSearch(query.trim());
+  if (!q) return true;
+  return haystack.includes(q);
+}
+
+function paginate<T>(items: T[], page: number, pageSize = DATA_TOOLS_PAGE_SIZE): T[] {
+  const from = (page - 1) * pageSize;
+  return items.slice(from, from + pageSize);
+}
 
 type DupPair = { contactA: C; contactB: C; score: number; reasons: string[] };
 
@@ -195,22 +236,27 @@ export default function DataToolsPage() {
     setResultsOpen((prev) => ({ ...prev, [id]: true }));
   };
 
-  const toggleSelect = (id: string) => {
+  const toggleSelect = useCallback((id: string) => {
     setSelectedContacts((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
+  }, []);
 
-  const toggleSelectAll = (ids: string[]) => {
-    if (ids.length > 0 && ids.every((id) => selectedContacts.has(id))) {
-      setSelectedContacts(new Set());
-    } else {
-      setSelectedContacts(new Set(ids));
-    }
-  };
+  const toggleSelectAll = useCallback((ids: string[]) => {
+    setSelectedContacts((prev) => {
+      const next = new Set(prev);
+      const allOnPage = ids.length > 0 && ids.every((id) => next.has(id));
+      if (allOnPage) {
+        for (const id of ids) next.delete(id);
+      } else {
+        for (const id of ids) next.add(id);
+      }
+      return next;
+    });
+  }, []);
 
   const runDup = useCallback(async () => {
     expandTool("dup");
@@ -512,8 +558,6 @@ export default function DataToolsPage() {
     );
   }
 
-  const dupIds = dups ? [...new Set(dups.flatMap((p) => [p.contactA.id, p.contactB.id]))] : [];
-
   return (
     <div className="space-y-6 p-4 sm:p-6">
       <header className="max-w-3xl">
@@ -554,8 +598,13 @@ export default function DataToolsPage() {
                 />
               </button>
 
-              {open && (
-                <div className="border-t border-[var(--border)] px-4 py-4 sm:px-5 sm:py-5">
+              {(
+                <div
+                  className={cn(
+                    "border-t border-[var(--border)] px-4 py-4 sm:px-5 sm:py-5",
+                    !open && "hidden",
+                  )}
+                >
                   {apiError[id] ? (
                     <p className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
                       {apiError[id]}
@@ -583,105 +632,29 @@ export default function DataToolsPage() {
                       {!scanning && scanProgress && dups && (
                         <p className="text-xs text-[var(--accent-gold)]">{scanProgress}</p>
                       )}
-                      {resultsOpen.dup && (
-                        <div className="space-y-3">
-                          {dups === null && !scanning && (
-                            <p className="text-sm text-[var(--text-secondary)]">Πατήστε «Έλεγχος διπλοτύπων».</p>
-                          )}
-                          {dups && dups.length === 0 && (
-                            <p className="text-sm text-[#16A34A]">Δεν βρέθηκαν ύποπτα ζεύγη.</p>
-                          )}
-                          {dups && dups.length > 0 && (
-                            <>
-                              <BulkActionBar
-                                count={selectedContacts.size}
-                                onEdit={() => {
-                                  setBulkEditField("call_status");
-                                  setBulkEditValue("");
-                                  setShowBulkEdit(true);
-                                }}
-                                onDelete={() => void handleBulkDelete()}
-                                onClear={() => setSelectedContacts(new Set())}
-                                deleting={bulkDeleting}
-                              />
-                              <SelectAllHeader
-                                ids={dupIds}
-                                count={dupIds.length}
-                                selected={selectedContacts}
-                                onToggleAll={toggleSelectAll}
-                              />
-                              {dups.map((p) => (
-                                <div
-                                  key={`${p.contactA.id}-${p.contactB.id}`}
-                                  className="grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)]/30 p-4 md:grid-cols-2"
-                                >
-                                  <div>
-                                    <p className="mb-2 text-xs font-semibold uppercase text-[var(--text-secondary)]">
-                                      Επαφή Α
-                                    </p>
-                                    <DupContactPick
-                                      c={p.contactA}
-                                      selected={selectedContacts.has(p.contactA.id)}
-                                      onToggle={() => toggleSelect(p.contactA.id)}
-                                    />
-                                  </div>
-                                  <div>
-                                    <p className="mb-2 text-xs font-semibold uppercase text-[var(--text-secondary)]">
-                                      Επαφή Β
-                                    </p>
-                                    <DupContactPick
-                                      c={p.contactB}
-                                      selected={selectedContacts.has(p.contactB.id)}
-                                      onToggle={() => toggleSelect(p.contactB.id)}
-                                    />
-                                  </div>
-                                  <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3 md:col-span-2 sm:flex-row sm:items-center sm:justify-between">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="rounded-full border border-[#C9A84C]/50 bg-[#C9A84C]/15 px-2.5 py-0.5 text-xs font-bold text-[#E8C96B]">
-                                        Σκορ: {p.score}/100
-                                      </span>
-                                      {p.reasons.map((r) => (
-                                        <span
-                                          key={r}
-                                          className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-xs text-[var(--text-secondary)]"
-                                        >
-                                          {r}
-                                        </span>
-                                      ))}
-                                    </div>
-                                    <div className="flex flex-wrap gap-2">
-                                      <button
-                                        type="button"
-                                        className={lux.btnPrimary + " !py-2 text-xs"}
-                                        onClick={() => {
-                                          setKeepSide("a");
-                                          setMergeTarget(p);
-                                        }}
-                                      >
-                                        Συγχώνευση
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className={lux.btnGold + " !py-2 text-xs"}
-                                        onClick={() => void familyPair(p.contactA, p.contactB)}
-                                      >
-                                        Οικογένεια
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className={lux.btnSecondary + " !py-2 text-xs"}
-                                        onClick={() => void dismissPair(p.contactA, p.contactB)}
-                                      >
-                                        Αγνόηση
-                                      </button>
-                                    </div>
-                                  </div>
-                                </div>
-                              ))}
-                            </>
-                          )}
-                        </div>
-                      )}
+                      <div className={cn("space-y-3", !resultsOpen.dup && "hidden")}>
+                        <DupResults
+                          dups={dups}
+                          scanning={scanning}
+                          selected={selectedContacts}
+                          onToggle={toggleSelect}
+                          onToggleAll={toggleSelectAll}
+                          onMerge={(p) => {
+                            setKeepSide("a");
+                            setMergeTarget(p);
+                          }}
+                          onFamily={(a, b) => void familyPair(a, b)}
+                          onDismiss={(a, b) => void dismissPair(a, b)}
+                          onBulkEdit={() => {
+                            setBulkEditField("call_status");
+                            setBulkEditValue("");
+                            setShowBulkEdit(true);
+                          }}
+                          onBulkDelete={() => void handleBulkDelete()}
+                          onClear={() => setSelectedContacts(new Set())}
+                          bulkDeleting={bulkDeleting}
+                        />
+                      </div>
                     </div>
                   )}
 
@@ -706,25 +679,27 @@ export default function DataToolsPage() {
                         <ListDisplayControl compactOnMobile className="ml-auto" />
                       </div>
                       {phoneLoading && <ProgressBanner text="Έλεγχος τηλεφώνων σε ~70k επαφές…" />}
-                      {resultsOpen.phone && phoneAudit && (
-                        <PhoneResults
-                          audit={phoneAudit}
-                          selected={selectedContacts}
-                          onToggle={toggleSelect}
-                          onToggleAll={toggleSelectAll}
-                          onBulkEdit={() => {
-                            setBulkEditField("call_status");
-                            setBulkEditValue("");
-                            setShowBulkEdit(true);
-                          }}
-                          onBulkDelete={() => void handleBulkDelete()}
-                          onClear={() => setSelectedContacts(new Set())}
-                          bulkDeleting={bulkDeleting}
-                        />
-                      )}
-                      {resultsOpen.phone && !phoneAudit && !phoneLoading && (
-                        <p className="text-sm text-[var(--text-secondary)]">Πατήστε «Έλεγχος τηλεφώνων».</p>
-                      )}
+                      <div className={cn(!resultsOpen.phone && "hidden")}>
+                        {phoneAudit ? (
+                          <PhoneResults
+                            audit={phoneAudit}
+                            selected={selectedContacts}
+                            onToggle={toggleSelect}
+                            onToggleAll={toggleSelectAll}
+                            onBulkEdit={() => {
+                              setBulkEditField("call_status");
+                              setBulkEditValue("");
+                              setShowBulkEdit(true);
+                            }}
+                            onBulkDelete={() => void handleBulkDelete()}
+                            onClear={() => setSelectedContacts(new Set())}
+                            bulkDeleting={bulkDeleting}
+                          />
+                        ) : null}
+                        {!phoneAudit && !phoneLoading && (
+                          <p className="text-sm text-[var(--text-secondary)]">Πατήστε «Έλεγχος τηλεφώνων».</p>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -757,7 +732,7 @@ export default function DataToolsPage() {
                         <ListDisplayControl compactOnMobile className="ml-auto" />
                       </div>
                       {predLoading && <ProgressBanner text="Υπολογισμός σκορ πειθούς…" />}
-                      {resultsOpen.predict && (
+                      <div className={cn(!resultsOpen.predict && "hidden")}>
                         <PredictResults
                           list={predList}
                           selected={selectedContacts}
@@ -780,7 +755,7 @@ export default function DataToolsPage() {
                           onClear={() => setSelectedContacts(new Set())}
                           bulkDeleting={bulkDeleting}
                         />
-                      )}
+                      </div>
                     </div>
                   )}
 
@@ -795,8 +770,7 @@ export default function DataToolsPage() {
                           {resultsOpen.export ? "Σύμπτυξη" : "Εμφάνιση συνδέσμων"}
                         </button>
                       </div>
-                      {resultsOpen.export && (
-                        <div className="space-y-3">
+                      <div className={cn("space-y-3", !resultsOpen.export && "hidden")}>
                           <p className="text-sm text-[var(--text-secondary)]">
                             Λήψη μέσω ασφαλούς συνεδρίας. Το ZIP περιλαμβάνει επαφές, αιτήματα, σημειώσεις και ομάδες.
                           </p>
@@ -836,7 +810,6 @@ export default function DataToolsPage() {
                             </button>
                           </div>
                         </div>
-                      )}
                     </div>
                   )}
 
@@ -851,8 +824,7 @@ export default function DataToolsPage() {
                           {resultsOpen.merge ? "Σύμπτυξη" : "Προβολή φόρμας"}
                         </button>
                       </div>
-                      {resultsOpen.merge && (
-                        <div className="mx-auto max-w-3xl space-y-4">
+                      <div className={cn("mx-auto max-w-3xl space-y-4", !resultsOpen.merge && "hidden")}>
                           <p className="text-sm text-[var(--text-secondary)]">
                             Κύρια επαφή (A) παραμένει · δευτερεύουσα (B) διαγράφεται μετά τη μεταφορά.
                           </p>
@@ -911,7 +883,6 @@ export default function DataToolsPage() {
                             </div>
                           )}
                         </div>
-                      )}
                     </div>
                   )}
                 </div>
@@ -1124,6 +1095,166 @@ function MergeSide({
   );
 }
 
+function DupResults({
+  dups,
+  scanning,
+  selected,
+  onToggle,
+  onToggleAll,
+  onMerge,
+  onFamily,
+  onDismiss,
+  onBulkEdit,
+  onBulkDelete,
+  onClear,
+  bulkDeleting,
+}: {
+  dups: DupPair[] | null;
+  scanning: boolean;
+  selected: Set<string>;
+  onToggle: (id: string) => void;
+  onToggleAll: (ids: string[]) => void;
+  onMerge: (p: DupPair) => void;
+  onFamily: (a: C, b: C) => void;
+  onDismiss: (a: C, b: C) => void;
+  onBulkEdit: () => void;
+  onBulkDelete: () => void;
+  onClear: () => void;
+  bulkDeleting: boolean;
+}) {
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+
+  const filtered = useMemo(() => {
+    if (!dups) return [];
+    return dups.filter(
+      (p) => matchesSearch(contactHaystack(p.contactA), search) || matchesSearch(contactHaystack(p.contactB), search),
+    );
+  }, [dups, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / DATA_TOOLS_PAGE_SIZE));
+  useEffect(() => {
+    setPage(1);
+  }, [search]);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const pageItems = paginate(filtered, page);
+  const pageIds = [...new Set(pageItems.flatMap((p) => [p.contactA.id, p.contactB.id]))];
+
+  if (dups === null && !scanning) {
+    return <p className="text-sm text-[var(--text-secondary)]">Πατήστε «Έλεγχος διπλοτύπων».</p>;
+  }
+  if (dups && dups.length === 0) {
+    return <p className="text-sm text-[#16A34A]">Δεν βρέθηκαν ύποπτα ζεύγη.</p>;
+  }
+  if (!dups) return null;
+
+  return (
+    <>
+      <ResultsSearchBar
+        value={search}
+        onChange={setSearch}
+        resultCount={filtered.length}
+        totalCount={dups.length}
+      />
+      {filtered.length === 0 ? (
+        <p className="text-sm text-[var(--text-secondary)]">Κανένα ζεύγος δεν ταιριάζει στην αναζήτηση.</p>
+      ) : (
+        <>
+          <BulkActionBar
+            count={selected.size}
+            onEdit={onBulkEdit}
+            onDelete={onBulkDelete}
+            onClear={onClear}
+            deleting={bulkDeleting}
+          />
+          <SelectAllHeader ids={pageIds} count={pageIds.length} selected={selected} onToggleAll={onToggleAll} />
+          {pageItems.map((p) => (
+            <DupPairCard
+              key={`${p.contactA.id}-${p.contactB.id}`}
+              pair={p}
+              selectedA={selected.has(p.contactA.id)}
+              selectedB={selected.has(p.contactB.id)}
+              onToggle={onToggle}
+              onMerge={onMerge}
+              onFamily={onFamily}
+              onDismiss={onDismiss}
+            />
+          ))}
+          <Pagination
+            currentPage={page}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            totalItems={filtered.length}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+const DupPairCard = memo(function DupPairCard({
+  pair: p,
+  selectedA,
+  selectedB,
+  onToggle,
+  onMerge,
+  onFamily,
+  onDismiss,
+}: {
+  pair: DupPair;
+  selectedA: boolean;
+  selectedB: boolean;
+  onToggle: (id: string) => void;
+  onMerge: (p: DupPair) => void;
+  onFamily: (a: C, b: C) => void;
+  onDismiss: (a: C, b: C) => void;
+}) {
+  return (
+    <div className="grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)]/30 p-4 md:grid-cols-2">
+      <div>
+        <p className="mb-2 text-xs font-semibold uppercase text-[var(--text-secondary)]">Επαφή Α</p>
+        <DupContactPick c={p.contactA} selected={selectedA} onToggle={onToggle} />
+      </div>
+      <div>
+        <p className="mb-2 text-xs font-semibold uppercase text-[var(--text-secondary)]">Επαφή Β</p>
+        <DupContactPick c={p.contactB} selected={selectedB} onToggle={onToggle} />
+      </div>
+      <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3 md:col-span-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-[#C9A84C]/50 bg-[#C9A84C]/15 px-2.5 py-0.5 text-xs font-bold text-[#E8C96B]">
+            Σκορ: {p.score}/100
+          </span>
+          {p.reasons.map((r) => (
+            <span key={r} className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-xs text-[var(--text-secondary)]">
+              {r}
+            </span>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={lux.btnPrimary + " !py-2 text-xs"} onClick={() => onMerge(p)}>
+            Συγχώνευση
+          </button>
+          <button type="button" className={lux.btnGold + " !py-2 text-xs"} onClick={() => onFamily(p.contactA, p.contactB)}>
+            Οικογένεια
+          </button>
+          <button
+            type="button"
+            className={lux.btnSecondary + " !py-2 text-xs"}
+            onClick={() => onDismiss(p.contactA, p.contactB)}
+          >
+            Αγνόηση
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+type PhoneTab = "missing" | "invalid" | "duplicate";
+
 function PhoneResults({
   audit,
   selected,
@@ -1143,12 +1274,54 @@ function PhoneResults({
   onClear: () => void;
   bulkDeleting: boolean;
 }) {
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [tab, setTab] = useState<PhoneTab>("missing");
+
   const counts = audit.counts ?? {
     missing: audit.empty.length,
     invalid: audit.invalid.length,
     duplicate_groups: audit.phoneDuplicates.length,
     duplicate_contacts: audit.phoneDuplicates.reduce((n, g) => n + g.contacts.length, 0),
   };
+
+  const filteredEmpty = useMemo(
+    () => audit.empty.filter((c) => matchesSearch(contactHaystack(c), search)),
+    [audit.empty, search],
+  );
+  const filteredInvalid = useMemo(
+    () => audit.invalid.filter((c) => matchesSearch(contactHaystack(c), search)),
+    [audit.invalid, search],
+  );
+  const filteredDupGroups = useMemo(
+    () =>
+      audit.phoneDuplicates.filter((g) => g.contacts.some((c) => matchesSearch(contactHaystack(c), search))),
+    [audit.phoneDuplicates, search],
+  );
+
+  const tabTotal =
+    tab === "missing" ? filteredEmpty.length : tab === "invalid" ? filteredInvalid.length : filteredDupGroups.length;
+  const unfilteredTotal =
+    tab === "missing" ? audit.empty.length : tab === "invalid" ? audit.invalid.length : audit.phoneDuplicates.length;
+  const totalPages = Math.max(1, Math.ceil(tabTotal / DATA_TOOLS_PAGE_SIZE));
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, tab]);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const pageEmpty = paginate(filteredEmpty, page);
+  const pageInvalid = paginate(filteredInvalid, page);
+  const pageDupGroups = paginate(filteredDupGroups, page);
+  const pageIds =
+    tab === "missing"
+      ? pageEmpty.map((c) => c.id)
+      : tab === "invalid"
+        ? pageInvalid.map((c) => c.id)
+        : [...new Set(pageDupGroups.flatMap((g) => g.contacts.map((c) => c.id)))];
+
   const allIds = [
     ...audit.empty.map((c) => c.id),
     ...audit.invalid.map((c) => c.id),
@@ -1171,6 +1344,30 @@ function PhoneResults({
           Διπλά: {counts.duplicate_groups} ομάδες ({counts.duplicate_contacts})
         </span>
       </div>
+      <ResultsSearchBar value={search} onChange={setSearch} resultCount={tabTotal} totalCount={unfilteredTotal} />
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["missing", `Χωρίς (${filteredEmpty.length})`],
+            ["invalid", `Μη έγκυρα (${filteredInvalid.length})`],
+            ["duplicate", `Διπλά (${filteredDupGroups.length})`],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={cn(
+              "rounded-full px-3 py-1.5 text-xs font-semibold",
+              tab === id
+                ? "bg-[#C9A84C] text-[#0A1628]"
+                : "border border-[var(--border)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <BulkActionBar
         count={selected.size}
         onEdit={onBulkEdit}
@@ -1178,39 +1375,47 @@ function PhoneResults({
         onClear={onClear}
         deleting={bulkDeleting}
       />
-      <SelectAllHeader ids={uniqueIds} count={uniqueIds.length} selected={selected} onToggleAll={onToggleAll} />
+      <SelectAllHeader ids={pageIds} count={pageIds.length} selected={selected} onToggleAll={onToggleAll} />
 
-      <PhoneIssueGroup
-        title="Χωρίς τηλέφωνο"
-        issue="missing"
-        contacts={audit.empty}
-        selected={selected}
-        onToggle={onToggle}
-      />
-      <PhoneIssueGroup
-        title="Μη έγκυρα"
-        issue="invalid"
-        contacts={audit.invalid}
-        selected={selected}
-        onToggle={onToggle}
-        subtitle={(c) => ("problem" in c ? String((c as { problem: string }).problem) : undefined)}
-      />
-      {audit.phoneDuplicates.map((g) => (
-        <div key={g.normalized} className="space-y-2">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-            Διπλό νούμερο · {g.normalized} ({g.contacts.length})
-          </h3>
-          {g.contacts.map((c) => (
-            <PhoneRow
-              key={`${g.normalized}-${c.id}`}
-              contact={c}
-              issue="duplicate"
-              selected={selected.has(c.id)}
-              onToggle={() => onToggle(c.id)}
-            />
-          ))}
-        </div>
-      ))}
+      {tab === "missing" && (
+        <PhoneIssueGroup title="Χωρίς τηλέφωνο" issue="missing" contacts={pageEmpty} selected={selected} onToggle={onToggle} />
+      )}
+      {tab === "invalid" && (
+        <PhoneIssueGroup
+          title="Μη έγκυρα"
+          issue="invalid"
+          contacts={pageInvalid}
+          selected={selected}
+          onToggle={onToggle}
+          subtitle={(c) => {
+            const row = c as C & { problem?: string; field?: string };
+            const fieldLabel = row.field === "landline" ? "σταθερό" : row.field === "phone2" ? "τηλ2" : row.field;
+            return [row.problem, fieldLabel].filter(Boolean).join(" · ");
+          }}
+        />
+      )}
+      {tab === "duplicate" &&
+        pageDupGroups.map((g) => (
+          <div key={g.normalized} className="space-y-2">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              Διπλό νούμερο · {g.normalized} ({g.contacts.length})
+            </h3>
+            {g.contacts.map((c) => (
+              <PhoneRow
+                key={`${g.normalized}-${c.id}`}
+                contact={c}
+                issue="duplicate"
+                selected={selected.has(c.id)}
+                onToggle={onToggle}
+              />
+            ))}
+          </div>
+        ))}
+      {tabTotal === 0 ? (
+        <p className="text-sm text-[var(--text-secondary)]">Κανένα αποτέλεσμα σε αυτή την κατηγορία.</p>
+      ) : (
+        <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} totalItems={tabTotal} />
+      )}
     </div>
   );
 }
@@ -1242,7 +1447,7 @@ function PhoneIssueGroup({
           contact={c}
           issue={issue}
           selected={selected.has(c.id)}
-          onToggle={() => onToggle(c.id)}
+          onToggle={onToggle}
           hint={subtitle?.(c)}
         />
       ))}
@@ -1250,7 +1455,7 @@ function PhoneIssueGroup({
   );
 }
 
-function PhoneRow({
+const PhoneRow = memo(function PhoneRow({
   contact,
   issue,
   selected,
@@ -1260,16 +1465,16 @@ function PhoneRow({
   contact: C;
   issue: PhoneIssue;
   selected: boolean;
-  onToggle: () => void;
+  onToggle: (id: string) => void;
   hint?: string;
 }) {
   const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   const editHref =
-    issue === "missing"
-      ? `/contacts/${contact.id}?edit=phone`
-      : `/contacts/${contact.id}?edit=phone`;
+    issue === "missing" ? `/contacts/${contact.id}?edit=phone` : `/contacts/${contact.id}?edit=phone`;
   const details = [
     display.showPhone ? contact.phone || "Χωρίς τηλέφωνο" : null,
+    contact.landline ? `Σταθερό: ${contact.landline}` : null,
+    contact.phone2 ? `Τηλ2: ${contact.phone2}` : null,
     display.showMunicipality ? contact.municipality ?? "—" : null,
     hint,
   ]
@@ -1284,7 +1489,7 @@ function PhoneRow({
           : "border-border bg-card",
       )}
     >
-      <CheckboxMark checked={selected} onToggle={onToggle} />
+      <CheckboxMark checked={selected} onToggle={() => onToggle(contact.id)} />
       <div className="min-w-0 flex-1">
         <Link
           href={`/contacts/${contact.id}`}
@@ -1299,7 +1504,7 @@ function PhoneRow({
       </Link>
     </div>
   );
-}
+});
 
 function PredictResults({
   list,
@@ -1322,16 +1527,36 @@ function PredictResults({
   onClear: () => void;
   bulkDeleting: boolean;
 }) {
-  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const filtered = useMemo(() => {
+    if (!list) return [];
+    return list.filter((row) =>
+      matchesSearch(
+        resultSearchHaystack([row.first_name, row.last_name, row.phone, row.municipality]),
+        search,
+      ),
+    );
+  }, [list, search]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / DATA_TOOLS_PAGE_SIZE));
+  useEffect(() => {
+    setPage(1);
+  }, [search]);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+  const pageItems = paginate(filtered, page);
+  const pageIds = pageItems.map((r) => r.contact_id);
+
   if (list === null) {
     return <p className="text-sm text-[var(--text-muted)]">Πατήστε δημιουργία ή φόρτωση.</p>;
   }
   if (list.length === 0) {
     return <p className="text-sm text-[var(--text-muted)]">Καμία επαφή στη λίστα σήμερα.</p>;
   }
-  const ids = list.map((r) => r.contact_id);
   return (
     <div className="space-y-3">
+      <ResultsSearchBar value={search} onChange={setSearch} resultCount={filtered.length} totalCount={list.length} />
       <BulkActionBar
         count={selected.size}
         onEdit={onBulkEdit}
@@ -1339,85 +1564,115 @@ function PredictResults({
         onClear={onClear}
         deleting={bulkDeleting}
       />
-      <SelectAllHeader ids={ids} count={list.length} selected={selected} onToggleAll={onToggleAll} />
-      <ul className="space-y-2">
-        {list.map((row) => (
-          <li key={row.contact_id}>
-            <div
-              className={cn(
-                "crm-list-row !items-start rounded-xl border px-3",
-                selected.has(row.contact_id)
-                  ? "border-[var(--accent-gold)] bg-[color-mix(in_srgb,var(--accent-gold)_8%,var(--bg-card))]"
-                  : "border-border bg-card",
-              )}
-            >
-              <div className="flex w-full min-w-0 items-start gap-[var(--list-row-gap)]">
-                <CheckboxMark checked={selected.has(row.contact_id)} onToggle={() => onToggle(row.contact_id)} />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Link
-                      href={`/contacts/${row.contact_id}`}
-                      className="crm-list-title font-medium text-[#E8C96B] underline-offset-2 hover:underline"
-                    >
-                      #{row.rank} {row.first_name} {row.last_name}
-                    </Link>
-                    <span className="text-xs font-bold text-[var(--accent-gold)]">{row.score}/100</span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-elevated)]">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#8b6914] to-[#E8C96B]"
-                      style={{ width: `${Math.min(100, Math.max(0, row.score))}%` }}
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {row.breakdown.map((b) => (
-                      <span
-                        key={`${b.reason}-${b.points}`}
-                        className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]"
-                      >
-                        {b.reason} (+{b.points})
-                      </span>
-                    ))}
-                  </div>
-                  {display.showPhone ? <p className="crm-list-meta font-mono">{row.phone ?? "—"}</p> : null}
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={lux.btnPrimary + " !py-1.5 !text-xs"}
-                      onClick={() =>
-                        void fetchWithTimeout("/api/retell/call", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ contact_id: row.contact_id }),
-                        })
-                      }
-                    >
-                      Κλήση
-                    </button>
-                    <button
-                      type="button"
-                      className={lux.btnSecondary + " !py-1.5 !text-xs"}
-                      onClick={() => void onSkip(row.contact_id)}
-                    >
-                      Παράλειψη
-                    </button>
-                  </div>
-                </div>
-                <Link
-                  href={`/contacts/${row.contact_id}`}
-                  className="shrink-0 rounded-lg p-1.5 text-muted-foreground hover:text-[var(--accent-gold)]"
-                  aria-label="Άνοιγμα επαφής"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-            </div>
-          </li>
-        ))}
-      </ul>
+      <SelectAllHeader ids={pageIds} count={pageIds.length} selected={selected} onToggleAll={onToggleAll} />
+      {filtered.length === 0 ? (
+        <p className="text-sm text-[var(--text-secondary)]">Καμία επαφή δεν ταιριάζει στην αναζήτηση.</p>
+      ) : (
+        <>
+          <ul className="space-y-2">
+            {pageItems.map((row) => (
+              <li key={row.contact_id}>
+                <PredictRowItem
+                  row={row}
+                  selected={selected.has(row.contact_id)}
+                  onToggle={onToggle}
+                  onSkip={onSkip}
+                />
+              </li>
+            ))}
+          </ul>
+          <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} totalItems={filtered.length} />
+        </>
+      )}
     </div>
   );
 }
+
+const PredictRowItem = memo(function PredictRowItem({
+  row,
+  selected,
+  onToggle,
+  onSkip,
+}: {
+  row: PredRow;
+  selected: boolean;
+  onToggle: (id: string) => void;
+  onSkip: (id: string) => Promise<void>;
+}) {
+  const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
+  return (
+    <div
+      className={cn(
+        "crm-list-row !items-start rounded-xl border px-3",
+        selected
+          ? "border-[var(--accent-gold)] bg-[color-mix(in_srgb,var(--accent-gold)_8%,var(--bg-card))]"
+          : "border-border bg-card",
+      )}
+    >
+      <div className="flex w-full min-w-0 items-start gap-[var(--list-row-gap)]">
+        <CheckboxMark checked={selected} onToggle={() => onToggle(row.contact_id)} />
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link
+              href={`/contacts/${row.contact_id}`}
+              className="crm-list-title font-medium text-[#E8C96B] underline-offset-2 hover:underline"
+            >
+              #{row.rank} {row.first_name} {row.last_name}
+            </Link>
+            <span className="text-xs font-bold text-[var(--accent-gold)]">{row.score}/100</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#8b6914] to-[#E8C96B]"
+              style={{ width: `${Math.min(100, Math.max(0, row.score))}%` }}
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {row.breakdown.map((b) => (
+              <span
+                key={`${b.reason}-${b.points}`}
+                className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]"
+              >
+                {b.reason} (+{b.points})
+              </span>
+            ))}
+          </div>
+          {display.showPhone ? <p className="crm-list-meta font-mono">{row.phone ?? "—"}</p> : null}
+          {row.municipality ? <p className="crm-list-meta">{row.municipality}</p> : null}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={lux.btnPrimary + " !py-1.5 !text-xs"}
+              onClick={() =>
+                void fetchWithTimeout("/api/retell/call", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ contact_id: row.contact_id }),
+                })
+              }
+            >
+              Κλήση
+            </button>
+            <button
+              type="button"
+              className={lux.btnSecondary + " !py-1.5 !text-xs"}
+              onClick={() => void onSkip(row.contact_id)}
+            >
+              Παράλειψη
+            </button>
+          </div>
+        </div>
+        <Link
+          href={`/contacts/${row.contact_id}`}
+          className="shrink-0 rounded-lg p-1.5 text-muted-foreground hover:text-[var(--accent-gold)]"
+          aria-label="Άνοιγμα επαφής"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+    </div>
+  );
+});
 
 function CheckboxMark({ checked, onToggle }: { checked: boolean; onToggle: () => void }) {
   return (
@@ -1520,14 +1775,14 @@ function BulkActionBar({
   );
 }
 
-function DupContactPick({
+const DupContactPick = memo(function DupContactPick({
   c,
   selected,
   onToggle,
 }: {
   c: C;
   selected: boolean;
-  onToggle: () => void;
+  onToggle: (id: string) => void;
 }) {
   const display = useOptionalListDisplayPrefs()?.prefs ?? DEFAULT_LIST_DISPLAY_PREFS;
   return (
@@ -1539,7 +1794,7 @@ function DupContactPick({
           : "border-[var(--border)] bg-[var(--bg-card)]/50",
       )}
     >
-      <CheckboxMark checked={selected} onToggle={onToggle} />
+      <CheckboxMark checked={selected} onToggle={() => onToggle(c.id)} />
       <div className="min-w-0 flex-1">
         <Link
           href={`/contacts/${c.id}`}
@@ -1548,6 +1803,8 @@ function DupContactPick({
           {c.first_name} {c.last_name}
         </Link>
         {display.showPhone ? <p className="crm-list-meta mt-1 font-mono">{c.phone ?? "—"}</p> : null}
+        {c.landline ? <p className="crm-list-meta font-mono">Σταθερό: {c.landline}</p> : null}
+        {c.phone2 ? <p className="crm-list-meta font-mono">Τηλ2: {c.phone2}</p> : null}
         <p className="crm-list-meta">Περιοχή: {c.area ?? "—"}</p>
         {display.showMunicipality ? <p className="crm-list-meta">Δήμος: {c.municipality ?? "—"}</p> : null}
       </div>
@@ -1560,4 +1817,4 @@ function DupContactPick({
       </Link>
     </div>
   );
-}
+});
